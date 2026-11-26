@@ -46,7 +46,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_EXE = os.path.join(REPO, "Unity Project", "Builds", "Windows", "Nemesis.exe")
 
 BOSS_ACT, HUNTER_OBS, HUNTER_ACT = 4, 19, 14
-HUNTER_TIMEOUT = -0.25   # documented in TrainingBridge.cs; kept here for the log only
+GAME_HUNTER_TIMEOUT = -0.25   # timeout term inside the hunter's episode-end reward (TrainingBridge.cs)
 
 
 # ── Model ───────────────────────────────────────────────────────────────────
@@ -336,6 +336,10 @@ def main():
     ap.add_argument("--p-past-hunter", type=float, default=0.2)
     ap.add_argument("--p-past-boss", type=float, default=0.15)
     ap.add_argument("--checkpoint-every", type=int, default=20, help="updates")
+    ap.add_argument("--hunter-timeout", type=float, default=-1.0,
+                    help="hunter reward for a timeout (the game sends -0.25; -1 = same as a loss, D-021)")
+    ap.add_argument("--hunter-step-cost", type=float, default=0.003,
+                    help="cost per hunter decision; 0.003 x ~450 decisions = about -1.35 over a full 90 s fight")
     ap.add_argument("--guard-secs", type=float, default=15, help="how often to check for games and memory")
     ap.add_argument("--min-free-gb", type=float, default=8.0, help="drop an instance below this free RAM")
     ap.add_argument("--max-commit-gb", type=float, default=45.0, help="drop an instance above this commit")
@@ -444,6 +448,8 @@ def main():
             kind = m[0]
             if kind == 2:
                 _, boss_r, hunter_r, outcome, hunter_was_agent = m
+                if outcome == 3:    # league_v6: at -0.25 the hunter learned to stall to the timeout (D-021)
+                    hunter_r += a.hunter_timeout - GAME_HUNTER_TIMEOUT
                 if boss_ctl[e] is None:
                     bs.reward(e, boss_r, done=True)
                 if hunter_was_agent and hunter_ctl[e] == "current":
@@ -468,7 +474,9 @@ def main():
                 pol = boss if boss_ctl[e] is None else boss_ctl[e]
             else:
                 if hunter_ctl[e] == "current":
-                    hs.reward(e, rew)
+                    # Cost of time: a timeout penalty 90 s away is discounted to ~10% at gamma 0.995,
+                    # so without this the hunter still prefers running to fighting (league_v7, D-021).
+                    hs.reward(e, rew - a.hunter_step_cost)
                 key = ("hunter", "cur" if hunter_ctl[e] == "current" else id(hunter_ctl[e]))
                 pol = hunter if hunter_ctl[e] == "current" else hunter_ctl[e]
             groups.setdefault(key, (pol, []))[1].append((e, obs, mask))

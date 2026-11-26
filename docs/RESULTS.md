@@ -103,6 +103,20 @@ Reading: the hunter never won a fight. Within about 30 s of training it learned 
 
 Memory: free RAM fell from about 12.7 GB to 2.8 GB and commit rose to 44.1 GB between minute 15 and 17, while the guard was stopping instances (12 to 4). Killing instances did not free memory, so the growth was elsewhere; the run had no per-process memory data. The trainer now logs free RAM, commit, its own and the instances' memory every update.
 
+## Co-training run league_v7 (2026-11-26, hunter timeout = loss, stopped at 10.8 min)
+
+Same setup as league_v6 but 10 instances and a hunter timeout reward of -1. 227 updates, 116,691 rounds, 2,125 fights, in-training numbers from `results/league_v7/log.csv`.
+
+| | First 20 updates | Last 30 updates |
+|---|---|---|
+| Boss wins vs current hunter | 71% | 1% |
+| Hunter wins vs current boss | 0% | 0% |
+| Timeouts vs current hunter | 29% | 99% |
+| Boss wins vs scripted bot | 100% | 100% |
+| Boss special share | 47% | 97% |
+
+Memory with 10 instances: lowest free RAM 13.1 GB, highest commit 31.5 GB, trainer 1.26 GB, instances 1.85 GB in total.
+
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |

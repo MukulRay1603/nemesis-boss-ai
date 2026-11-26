@@ -123,3 +123,10 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - Memory growth source not found; per-update memory columns added to `log.csv` for the next run.
 - Cleanup: `checkpoints/` and `unity_logs/` moved to the Recycle Bin; no Nemesis.exe, Unity or trainer process left.
 - Next: Ray decides D-021; then one more run with the fix.
+
+**Rerun, league_v7** (2026-11-26, 16:56 to 17:06, Ray: "Yes, fix and rerun")
+- Fix applied in the trainer, no rebuild: when a fight times out, the hunter's reward from the game (-0.25 timeout term) is replaced by `--hunter-timeout -1`, the same as a loss.
+- 10 instances. Memory stayed flat: free RAM 13.1 GB at the lowest, commit 31.5 GB at most, trainer 1.26 GB, all 10 instances together 1.85 GB. The v6 memory growth did not recur.
+- The hunter stalled again: last 30 updates 99% timeouts, boss special 97%, hunter 0 wins in 2,125 fights. Stopped at 10.8 min with a STOP file, so the slot was not spent on it.
+- Why the fix was not enough: a real loss also costs the hunter its full HP through the damage-taken shaping (about -2 in total), so stalling (-1) still pays; and the terminal penalty lands about 450 decisions later, discounted to about 10% at gamma 0.995, while dodging pays immediately.
+- Next fix, implemented, not yet run: `--hunter-step-cost 0.003` per hunter decision (about -1.35 over a full fight), so time spent running costs the hunter when it happens. A third run needs Ray's OK.
