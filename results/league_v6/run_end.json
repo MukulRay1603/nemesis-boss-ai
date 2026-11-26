@@ -1,0 +1,49 @@
+{
+  "stop_reason": "memory: 7.8 GB free, 39.7 GB committed at 4 instances",
+  "updates": 422,
+  "rounds": 216506,
+  "minutes": 19.8,
+  "instances_left": 4,
+  "instance_events": [
+    {
+      "minute": 15.0,
+      "env": 11,
+      "why": "memory: 7.4 GB free, 39.7 GB committed"
+    },
+    {
+      "minute": 15.3,
+      "env": 10,
+      "why": "memory: 6.5 GB free, 40.6 GB committed"
+    },
+    {
+      "minute": 16.0,
+      "env": 9,
+      "why": "memory: 6.2 GB free, 40.8 GB committed"
+    },
+    {
+      "minute": 16.3,
+      "env": 8,
+      "why": "memory: 4.8 GB free, 42.0 GB committed"
+    },
+    {
+      "minute": 16.5,
+      "env": 7,
+      "why": "memory: 4.1 GB free, 42.8 GB committed"
+    },
+    {
+      "minute": 16.8,
+      "env": 6,
+      "why": "memory: 3.0 GB free, 43.8 GB committed"
+    },
+    {
+      "minute": 17.0,
+      "env": 5,
+      "why": "memory: 2.8 GB free, 44.1 GB committed"
+    },
+    {
+      "minute": 17.3,
+      "env": 4,
+      "why": "memory: 3.0 GB free, 43.7 GB committed"
+    }
+  ]
+}

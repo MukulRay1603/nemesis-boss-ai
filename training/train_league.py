@@ -27,6 +27,7 @@ checkpoints/ (gitignored).
 import argparse
 import copy
 import csv
+import ctypes
 import json
 import os
 import random
@@ -240,6 +241,64 @@ def ppo_update(agent, opt, data, a):
     return pl, vl, en, n
 
 
+# ── Machine guard: this runs on Ray's gaming PC ─────────────────────────────
+GAMES = ("gta5_enhanced", "gta5", "playgtav", "nexusanima", "genshinimpact", "yuanshen", "obs64")
+
+
+class _MemStatus(ctypes.Structure):
+    _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+
+def memory_gb():
+    """(free physical GB, committed GB)."""
+    m = _MemStatus()
+    m.dwLength = ctypes.sizeof(m)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    return m.ullAvailPhys / 2**30, (m.ullTotalPageFile - m.ullAvailPageFile) / 2**30
+
+
+class _ProcMem(ctypes.Structure):
+    _fields_ = [("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong),
+                ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+
+def private_gb(pid=None):
+    """Private (committed) memory of a process in GB; this trainer when pid is None."""
+    k, ps = ctypes.windll.kernel32, ctypes.windll.psapi
+    k.OpenProcess.restype = ctypes.c_void_p
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    ps.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
+    h = k.OpenProcess(0x1000, False, os.getpid() if pid is None else pid)  # QUERY_LIMITED_INFORMATION
+    if not h:
+        return float("nan")
+    m = _ProcMem()
+    m.cb = ctypes.sizeof(m)
+    ok = ps.GetProcessMemoryInfo(h, ctypes.byref(m), m.cb)
+    k.CloseHandle(h)
+    return m.PagefileUsage / 2**30 if ok else float("nan")
+
+
+def running_game():
+    try:
+        out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in out.splitlines():
+        name = line.split(",")[0].strip('"').lower()
+        if name.endswith(".exe"):
+            name = name[:-4]
+        if name in GAMES:
+            return name
+    return None
+
+
 def frozen(agent):
     c = copy.deepcopy(agent)
     for p in c.parameters():
@@ -277,6 +336,10 @@ def main():
     ap.add_argument("--p-past-hunter", type=float, default=0.2)
     ap.add_argument("--p-past-boss", type=float, default=0.15)
     ap.add_argument("--checkpoint-every", type=int, default=20, help="updates")
+    ap.add_argument("--guard-secs", type=float, default=15, help="how often to check for games and memory")
+    ap.add_argument("--min-free-gb", type=float, default=8.0, help="drop an instance below this free RAM")
+    ap.add_argument("--max-commit-gb", type=float, default=45.0, help="drop an instance above this commit")
+    ap.add_argument("--min-envs", type=int, default=4, help="stop the run instead of going below this")
     a = ap.parse_args()
 
     out = os.path.join(REPO, "results", a.run_id)
@@ -322,17 +385,62 @@ def main():
     w.writerow(["update", "rounds", "minutes", "fights", "boss_win_vs_current", "hunter_win_vs_current",
                 "timeout_vs_current", "boss_win_vs_scripted", "boss_special_share", "boss_attack_share",
                 "boss_dodge_share", "hunter_attack_share", "hunter_dash_share", "boss_samples", "hunter_samples",
-                "boss_entropy", "hunter_entropy", "pool"])
+                "boss_entropy", "hunter_entropy", "pool",
+                "free_gb", "commit_gb", "trainer_gb", "instances_gb", "instances"])
 
     start = time.time()
     rounds, upd = 0, 0
     stats = {"cur": [], "scr": [], "boss_act": np.zeros(BOSS_ACT), "hunter_act": np.zeros(HUNTER_ACT)}
+    alive = list(range(n))
+    stop_reason = "total rounds reached"
+    next_guard = 0.0
+    events = []
+
+    def drop(e, why):
+        why += f"; trainer {private_gb():.2f} GB, instances {sum(private_gb(procs[i].pid) for i in alive):.2f} GB"
+        alive.remove(e)
+        try:
+            procs[e].kill()
+        except OSError:
+            pass
+        events.append({"minute": round((time.time() - start) / 60, 1), "env": e, "why": why})
+        print(f"instance {e} stopped: {why}; {len(alive)} left", flush=True)
+
     while rounds < a.total_rounds:
+        if time.time() >= next_guard:
+            next_guard = time.time() + a.guard_secs
+            game = running_game()
+            if game or os.path.exists(os.path.join(out, "STOP")):
+                stop_reason = f"game started: {game}" if game else "STOP file"
+                for p in procs:     # stop every instance at once; do not wait for the fight to end
+                    try:
+                        p.kill()
+                    except OSError:
+                        pass
+                print(f"stopping: {stop_reason}", flush=True)
+                break
+            free, commit = memory_gb()
+            if free < a.min_free_gb or commit > a.max_commit_gb:
+                if len(alive) <= a.min_envs:
+                    stop_reason = f"memory: {free:.1f} GB free, {commit:.1f} GB committed at {len(alive)} instances"
+                    for p in procs:
+                        p.kill()
+                    print(f"stopping: {stop_reason}", flush=True)
+                    break
+                drop(alive[-1], f"memory: {free:.1f} GB free, {commit:.1f} GB committed")
         # One message per env, grouped by who must answer, then answered in batches.
-        msgs = [c.recv() for c in conns]
-        replies = [0] * n
+        msgs = {}
+        for e in list(alive):
+            try:
+                msgs[e] = conns[e].recv()
+            except (OSError, ConnectionError, struct.error) as ex:
+                drop(e, f"connection lost ({ex})")
+        if not alive:
+            stop_reason = "all instances lost"
+            break
+        replies = {}
         groups = {}
-        for e, m in enumerate(msgs):
+        for e, m in msgs.items():
             kind = m[0]
             if kind == 2:
                 _, boss_r, hunter_r, outcome, hunter_was_agent = m
@@ -380,8 +488,11 @@ def main():
                     st.add(e, ob, ma, int(act[j]), float(logp[j]), float(val[j]))
                     (stats["boss_act"] if side == "boss" else stats["hunter_act"])[int(act[j])] += 1
 
-        for e, c in enumerate(conns):
-            c.send(replies[e])
+        for e in list(msgs):
+            try:
+                conns[e].send(replies[e])
+            except OSError as ex:
+                drop(e, f"connection lost ({ex})")
         rounds += 1
 
         if rounds % a.rounds_per_update == 0:
@@ -414,6 +525,9 @@ def main():
                    f"{ba[3]:.3f}", f"{ba[1]:.3f}", f"{ba[2]:.3f}",
                    f"{ha[9] + ha[10]:.3f}", f"{ha[11] + ha[12] + ha[13]:.3f}",
                    b_res[3], h_res[3], f"{b_res[2]:.3f}", f"{h_res[2]:.3f}", len(hunter_pool)]
+            free, commit = memory_gb()
+            row += [f"{free:.2f}", f"{commit:.2f}", f"{private_gb():.2f}",
+                    f"{sum(private_gb(procs[e].pid) for e in alive):.2f}", len(alive)]
             w.writerow(row)
             log.flush()
             print(f"upd {upd} rounds {rounds} {minutes:.1f} min | vs current hunter: boss {row[4]} hunter {row[5]} "
@@ -428,6 +542,7 @@ def main():
                 export_onnx(boss, os.path.join(ck, f"BossAgent_{rounds}.onnx"))
                 export_onnx(hunter, os.path.join(ck, f"HunterAgent_{rounds}.onnx"))
             if minutes / 60 > a.max_hours:
+                stop_reason = "time limit reached"
                 print("time limit reached", flush=True)
                 break
 
@@ -435,9 +550,15 @@ def main():
     export_onnx(hunter, os.path.join(out, "HunterAgent.onnx"))
     torch.save(boss.state_dict(), os.path.join(out, "boss.pt"))
     torch.save(hunter.state_dict(), os.path.join(out, "hunter.pt"))
-    for c in conns:
+    with open(os.path.join(out, "run_end.json"), "w") as f:
+        json.dump({"stop_reason": stop_reason, "updates": upd, "rounds": rounds,
+                   "minutes": round((time.time() - start) / 60, 1), "instances_left": len(alive),
+                   "instance_events": events}, f, indent=2)
+    print(f"done: {stop_reason}", flush=True)
+    for e, c in enumerate(conns):
         try:
-            c.send(-1)
+            if e in alive:
+                c.send(-1)
             c.s.close()
         except OSError:
             pass

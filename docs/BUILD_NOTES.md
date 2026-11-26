@@ -115,3 +115,11 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - The legacy game was therefore built from tag `v1.0-legacy` in a separate worktree (`..\nemesis-legacy`), with no code changes. The one file added was the scene's post-processing profile `SampleSceneProfile.asset` (gitignored in the original repo, present on Ray's disk; the unchanged Unity template file dated 2024). Unity re-serialised three URP assets and `ShaderGraphSettings.asset` on import (format upgrade only).
 - Capture problems solved: the legacy player pauses when unfocused (`runInBackground: 0`), so the script keeps it in front; grabbing a Direct3D window by title gives a stale frame, so the script records the window's screen region instead.
 - Result: `docs/gallery/legacy.gif` (12 s, 560 px, 2.2 MB) in the README and `media/archive/legacy_v1.mp4` (20 s, 1280x720, gitignored). The legacy build itself is kept at `..\nemesis-legacy-build\` for the before/after video.
+
+**First co-training run, league_v6** (2026-11-26, 06:21 to 06:40)
+- Slot agreed with Rogue (after its renders, gpu.lock released 06:20) and Tinker (Ray's go-ahead relayed). Tinker's conditions are now built into `train_league.py`: every 15 s it checks for GTA5_Enhanced, GTA5, PlayGTAV, NexusAnima, GenshinImpact, YuanShen and obs64 and kills all instances at once if one appears; below 8 GB free RAM or above 45 GB commit it stops one instance at a time, and stops the run below 4; the reason goes to `run_end.json`. Both paths save the final models. Tested with 2 instances before the run.
+- The memory guard stopped the run at 19.8 min (see RESULTS.md). The hunter learned to stall to the timeout and never won (D-021). Models kept in `results/league_v6/` as a record only.
+- `training/league_status.py`: progress bar, ETA and latest numbers for a running league.
+- Memory growth source not found; per-update memory columns added to `log.csv` for the next run.
+- Cleanup: `checkpoints/` and `unity_logs/` moved to the Recycle Bin; no Nemesis.exe, Unity or trainer process left.
+- Next: Ray decides D-021; then one more run with the fix.

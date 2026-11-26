@@ -86,6 +86,23 @@ Seeded runs (`-seed N`, which seeds the bot, the FSM boss and the policy's sampl
 - with every visual layer enabled in the 1080p recording run (seed 21: BOSS_WIN at 74.84 s, 80 HP left, both headless and recorded)
 - after every code change since: first 20 episodes of v3 seed 1 hash `8b46d492f4f490addfa5e10552b99c6a`, last re-checked 2026-11-24 03:46
 
+## Co-training run league_v6 (2026-11-26, stopped early, not a shippable model)
+
+Boss started from v5, hunter from scratch, 12 instances, planned 3 h. The memory guard stopped it after 19.8 min (422 updates, 216,506 rounds, 3,763 fights); see "Memory" below. In-training numbers from `results/league_v6/log.csv`, sampled policies, not a seeded evaluation.
+
+| | Updates 1 to 20 | Updates 100 to 422 |
+|---|---|---|
+| Boss wins vs current hunter | 45.6% | 1.6% |
+| Hunter wins vs current boss | 0% | 0% |
+| Timeouts vs current hunter | 54.3% | 98.4% (100% over the last 50 updates) |
+| Boss wins vs scripted bot | 100% | 100% |
+| Boss special share | 26.0% | 86.8% |
+| Hunter attack / dash share | 8.8% / 14.5% | 9.9% / 16.4% |
+
+Reading: the hunter never won a fight. Within about 30 s of training it learned to survive to the 90 s timeout instead, because its reward ranks a timeout (-0.25) well above a loss (-1). The boss could not catch a hunter that only runs, and went back to the special attack. This is a reward-design flaw in the hunter, not a result about the boss (D-021).
+
+Memory: free RAM fell from about 12.7 GB to 2.8 GB and commit rose to 44.1 GB between minute 15 and 17, while the guard was stopping instances (12 to 4). Killing instances did not free memory, so the growth was elsewhere; the run had no per-process memory data. The trainer now logs free RAM, commit, its own and the instances' memory every update.
+
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |
@@ -95,6 +112,7 @@ Seeded runs (`-seed N`, which seeds the bot, the FSM boss and the policy's sampl
 | 2026-11-24 | 12 instances, v4 overnight, first 11.5 min | 239,616 decisions (about 20,800 per minute) |
 | 2026-11-24 | 12 instances, v4 full run (75 min cap) | 1,327,104 decisions (about 17,700 per minute) |
 | 2026-11-24 | 12 instances, v5 full run (75 min cap) | 1,419,264 decisions (about 18,900 per minute) |
+| 2026-11-26 | league_v6, 12 instances (4 at the end), boss and hunter | 216,506 rounds in 19.8 min; a round is one message (boss or hunter decision, or episode end) per live instance |
 
 ## Builds
 
