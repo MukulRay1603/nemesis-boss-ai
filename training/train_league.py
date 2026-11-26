@@ -338,6 +338,13 @@ def main():
     ap.add_argument("--checkpoint-every", type=int, default=20, help="updates")
     ap.add_argument("--hunter-timeout", type=float, default=-1.0,
                     help="hunter reward for a timeout (the game sends -0.25; -1 = same as a loss, D-021)")
+    ap.add_argument("--hunter-reward", choices=["python", "game"], default="python",
+                    help="python: HP-weighted shaping from the hunter's observations; game: TrainingBridge's")
+    ap.add_argument("--hunter-dealt-weight", type=float, default=3.0,
+                    help="weight on boss HP fraction removed (boss 300 HP / hunter 100 HP = 3: even trades score 0)")
+    ap.add_argument("--p-easy-start", type=float, default=0.3)
+    ap.add_argument("--p-easy-end", type=float, default=0.05)
+    ap.add_argument("--easy-updates", type=int, default=300, help="updates over which the easy-boss share falls")
     ap.add_argument("--hunter-step-cost", type=float, default=0.003,
                     help="cost per hunter decision; 0.003 x ~450 decisions = about -1.35 over a full 90 s fight")
     ap.add_argument("--guard-secs", type=float, default=15, help="how often to check for games and memory")
@@ -364,6 +371,10 @@ def main():
     boss_opt = torch.optim.Adam(boss.parameters(), lr=a.lr, eps=1e-5)
     hunter_opt = torch.optim.Adam(hunter.parameters(), lr=a.lr, eps=1e-5)
     boss_pool, hunter_pool = [frozen(boss)], [frozen(hunter)]
+    # Curriculum (D-021): an untrained, near-uniform boss the new hunter can actually beat, so it sees
+    # wins and learns to attack. Its share falls from --p-easy-start to --p-easy-end over --easy-updates.
+    easy_boss = frozen(Agent(a.obs, BOSS_ACT))
+    hunter_prev = [None] * a.envs   # (own HP frac, boss HP frac) at the hunter's last decision, per env
 
     procs, conns = launch(a.envs, a.exe, a.port, a.seed, a.time_scale, a.obs, a.hunter_every,
                           os.path.join(out, "unity_logs"))
@@ -373,7 +384,13 @@ def main():
     boss_ctl = [None] * n
     hunter_ctl = ["current"] * n    # "current", a frozen Agent, or "scripted"
 
+    def p_easy():
+        return max(a.p_easy_end, a.p_easy_start - (a.p_easy_start - a.p_easy_end) * upd / max(1, a.easy_updates))
+
     def assign(e):
+        if random.random() < p_easy():
+            boss_ctl[e], hunter_ctl[e] = easy_boss, "current"
+            return
         r = random.random()
         if r < a.p_scripted:
             boss_ctl[e], hunter_ctl[e] = None, "scripted"
@@ -390,11 +407,11 @@ def main():
                 "timeout_vs_current", "boss_win_vs_scripted", "boss_special_share", "boss_attack_share",
                 "boss_dodge_share", "hunter_attack_share", "hunter_dash_share", "boss_samples", "hunter_samples",
                 "boss_entropy", "hunter_entropy", "pool",
-                "free_gb", "commit_gb", "trainer_gb", "instances_gb", "instances"])
+                "free_gb", "commit_gb", "trainer_gb", "instances_gb", "instances", "hunter_win_vs_easy", "p_easy"])
 
     start = time.time()
     rounds, upd = 0, 0
-    stats = {"cur": [], "scr": [], "boss_act": np.zeros(BOSS_ACT), "hunter_act": np.zeros(HUNTER_ACT)}
+    stats = {"cur": [], "scr": [], "easy": [], "boss_act": np.zeros(BOSS_ACT), "hunter_act": np.zeros(HUNTER_ACT)}
     alive = list(range(n))
     stop_reason = "total rounds reached"
     next_guard = 0.0
@@ -448,14 +465,26 @@ def main():
             kind = m[0]
             if kind == 2:
                 _, boss_r, hunter_r, outcome, hunter_was_agent = m
-                if outcome == 3:    # league_v6: at -0.25 the hunter learned to stall to the timeout (D-021)
-                    hunter_r += a.hunter_timeout - GAME_HUNTER_TIMEOUT
+                if a.hunter_reward == "game":
+                    if outcome == 3:    # league_v6: at -0.25 the hunter learned to stall (D-021)
+                        hunter_r += a.hunter_timeout - GAME_HUNTER_TIMEOUT
+                else:
+                    own, bhp = hunter_prev[e] or (1.0, 1.0)
+                    if outcome == 1:      # boss win: the rest of the hunter's HP is gone
+                        hunter_r = -own - 1.0
+                    elif outcome == 2:    # hunter win: the rest of the boss's HP is gone
+                        hunter_r = a.hunter_dealt_weight * bhp + 1.0
+                    else:
+                        hunter_r = a.hunter_timeout
+                hunter_prev[e] = None
                 if boss_ctl[e] is None:
                     bs.reward(e, boss_r, done=True)
                 if hunter_was_agent and hunter_ctl[e] == "current":
                     hs.reward(e, hunter_r, done=True)
                 if hunter_ctl[e] == "scripted":
                     stats["scr"].append(outcome)
+                elif boss_ctl[e] is easy_boss and hunter_ctl[e] == "current":
+                    stats["easy"].append(outcome)
                 elif boss_ctl[e] is None and hunter_ctl[e] == "current":
                     stats["cur"].append(outcome)
                 old_boss, old_hunter = boss_ctl[e], hunter_ctl[e]
@@ -473,6 +502,13 @@ def main():
                 key = ("boss", id(boss_ctl[e]) if boss_ctl[e] is not None else "cur")
                 pol = boss if boss_ctl[e] is None else boss_ctl[e]
             else:
+                if a.hunter_reward == "python":
+                    # The game scores both sides as fractions of their own max HP (boss 300, hunter 100),
+                    # so one boss hit cost the hunter 3x what one hunter hit earned: running paid (D-021).
+                    own, bhp = float(obs[5]), float(obs[6])
+                    p_own, p_bhp = hunter_prev[e] or (1.0, 1.0)
+                    rew = a.hunter_dealt_weight * (p_bhp - bhp) - (p_own - own)
+                    hunter_prev[e] = (own, bhp)
                 if hunter_ctl[e] == "current":
                     # Cost of time: a timeout penalty 90 s away is discounted to ~10% at gamma 0.995,
                     # so without this the hunter still prefers running to fighting (league_v7, D-021).
@@ -535,13 +571,14 @@ def main():
                    b_res[3], h_res[3], f"{b_res[2]:.3f}", f"{h_res[2]:.3f}", len(hunter_pool)]
             free, commit = memory_gb()
             row += [f"{free:.2f}", f"{commit:.2f}", f"{private_gb():.2f}",
-                    f"{sum(private_gb(procs[e].pid) for e in alive):.2f}", len(alive)]
+                    f"{sum(private_gb(procs[e].pid) for e in alive):.2f}", len(alive),
+                    f"{rate(stats['easy'], 2):.3f}", f"{p_easy():.3f}"]
             w.writerow(row)
             log.flush()
             print(f"upd {upd} rounds {rounds} {minutes:.1f} min | vs current hunter: boss {row[4]} hunter {row[5]} "
-                  f"timeout {row[6]} | vs bot: boss {row[7]} | boss special {row[8]} | pool {len(hunter_pool)}",
-                  flush=True)
-            stats = {"cur": [], "scr": [], "boss_act": np.zeros(BOSS_ACT), "hunter_act": np.zeros(HUNTER_ACT)}
+                  f"timeout {row[6]} | vs bot: boss {row[7]} | boss special {row[8]} | "
+                  f"hunter vs easy boss {rate(stats['easy'], 2):.3f} | pool {len(hunter_pool)}", flush=True)
+            stats = {"cur": [], "scr": [], "easy": [], "boss_act": np.zeros(BOSS_ACT), "hunter_act": np.zeros(HUNTER_ACT)}
 
             if upd % a.checkpoint_every == 0:
                 ck = os.path.join(out, "checkpoints")

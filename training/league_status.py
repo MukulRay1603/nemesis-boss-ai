@@ -46,6 +46,9 @@ def main():
               f"timeout {r['timeout_vs_current']}   |   vs scripted bot: boss {r['boss_win_vs_scripted']}")
         print(f"boss special share {r['boss_special_share']}   hunter attack {r['hunter_attack_share']}  "
               f"dash {r['hunter_dash_share']}")
+        if "hunter_win_vs_easy" in r:
+            print(f"hunter wins vs easy boss {r['hunter_win_vs_easy']} (easy share {r['p_easy']})   "
+                  f"free RAM {r['free_gb']} GB, trainer {r['trainer_gb']} GB, instances {r['instances_gb']} GB")
         if len(rows) >= 10:
             first = rows[: len(rows) // 10 or 1]
             avg = lambda rs, k: sum(float(x[k]) for x in rs if x[k] != "nan") / max(1, sum(1 for x in rs if x[k] != "nan"))

@@ -117,6 +117,22 @@ Same setup as league_v6 but 10 instances and a hunter timeout reward of -1. 227 
 
 Memory with 10 instances: lowest free RAM 13.1 GB, highest commit 31.5 GB, trainer 1.26 GB, instances 1.85 GB in total.
 
+## Stall-fix test, league_test_fix (2026-11-26, 15 min, 10 instances)
+
+Changes from league_v7, all in the trainer: the hunter's reward is computed from its own observations, with boss HP removed weighted x3 (boss 300 HP, hunter 100 HP, so an even trade scores 0); a timeout counts as a loss; a 0.003 cost per hunter decision; an untrained "easy" boss in 30% of fights at the start, falling to 5% over 300 updates. 293 updates, 150,016 rounds, 4,150 fights, in-training numbers from `results/league_test_fix/log.csv`.
+
+| Updates (minutes) | Boss wins vs current hunter | Hunter wins | Timeouts | Hunter wins vs easy boss | Boss special share | Boss dodge share |
+|---|---|---|---|---|---|---|
+| 1 to 60 (0 to 2.8) | 85% | 0% | 15% | 0% | 74% | 19% |
+| 61 to 120 (2.8 to 5.7) | 67% | 26% | 7% | 17% | 84% | 15% |
+| 121 to 180 (5.8 to 8.9) | 1% | 99% | 0% | 95% | 76% | 24% |
+| 181 to 240 (9.0 to 12.2) | 10% | 90% | 0% | 100% | 75% | 21% |
+| 241 to 293 (12.2 to 15.1) | 2% | 98% | 0% | 99% | 71% | 22% |
+
+Reading: the stall is gone (timeouts 0% from minute 6). The hunter learned to beat the v5 boss in about 6 minutes, which says a learning opponent can punish the special-attack strategy. The boss has not caught up in 15 minutes: it receives about 15% as many training samples as the hunter (it decides at each Idle, the hunter every 0.2 s), so it adapts much more slowly. The boss still beats the scripted bot 100%. What the hunter actually does has not been watched yet (needs the in-game hunter brain).
+
+Memory: lowest free RAM 13.1 GB, highest commit 31.1 GB, trainer 1.27 GB, instances 1.85 GB in total.
+
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |
