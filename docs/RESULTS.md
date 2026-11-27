@@ -155,6 +155,17 @@ Same hunter with the reaction delay (2026-11-27, build at 82f3cbc, `-hunterLag 8
 
 With the delay, 1,038 specials hit for 20 each over 200 fights, about 104 damage per fight, so nearly every one that reached it landed (it has 100 HP). Its dash share barely changed (16.7% vs 13.3%). The 400-0 record came from the exact telegraph timer.
 
+## Both fair-dodge fixes, league_test_dash (2026-11-27, 18:33, 10 instances, stopped at 3.0 min for Ray's game). Data: `results/league_test_dash/`
+Hunter reaction delay 0.16 to 0.30 s; boss with 20 inputs (dash ready, invulnerable), warm-started from v5; boss minibatch 256 in equal chunks. Partial: 3 of the planned 15 minutes, so this shows the run is stable, not where it goes.
+
+| Minutes | Boss wins vs current hunter | Hunter wins | Timeouts | Boss vs scripted bot | Boss special share | Hunter vs easy boss |
+|---|---|---|---|---|---|---|
+| 0.1 to 1.0 | 36% | 0% | 64% | 100% | 21% | 0% |
+| 1.0 to 2.0 | 43% | 0% | 57% | 100% | 64% | 0% |
+| 2.0 to 3.0 | 75% | 0% | 25% | 100% | 65% | 0% |
+
+No NaN (the first attempt crashed at 1.8 min, see BUILD_NOTES). Boss samples per update 290 to 490, hunter about 4,000. In league_test_fix the hunter's first wins came between minutes 3 and 6, so 0 wins at 3 minutes is not yet a stall. Memory: free RAM 14.9 GB at the lowest, commit 30.9 GB at most, trainer 1.26 GB, all 10 instances 1.86 GB.
+
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |
