@@ -146,6 +146,15 @@ What the hunter does: about 19% attacks, 13 to 15% dashes, almost all of them da
 
 Why it can do this: the hunter observes the exact time left in the boss's telegraph (0.45 s) and decides every 0.2 s, so it can dash on the last decision before the hit. The boss does not observe whether the hunter's dash is ready (0.8 s cooldown), so it cannot learn to bait the dash and strike after it. This uses a real game mechanic, not a bug, but with timing a human does not have. Not yet watched on video: recording needs the GPU, which another job held.
 
+Same hunter with the reaction delay (2026-11-27, build at 82f3cbc, `-hunterLag 8-15`: what it sees of the boss is 0.16 to 0.30 s old). This hunter was trained without the delay, so this measures how much its wins depended on exact timing, not how a hunter trained with the delay would do.
+
+| Boss | Hunter | Fights | Boss wins | Hunter wins | Timeouts | Mean fight (s) | Boss HP left | Boss swings | Boss hits |
+|---|---|---|---|---|---|---|---|---|---|
+| league_test_fix | RL hunter, delay | 200 | 200 | 0 | 0 | 11.7 | 223.0 | 1,242 | 1,038 |
+| v5 (shipped) | RL hunter, delay | 200 | 200 | 0 | 0 | 22.6 | 122.6 | 2,444 | 2,103 |
+
+With the delay, 1,038 specials hit for 20 each over 200 fights, about 104 damage per fight, so nearly every one that reached it landed (it has 100 HP). Its dash share barely changed (16.7% vs 13.3%). The 400-0 record came from the exact telegraph timer.
+
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |
