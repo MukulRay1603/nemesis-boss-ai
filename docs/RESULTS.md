@@ -133,6 +133,19 @@ Reading: the stall is gone (timeouts 0% from minute 6). The hunter learned to be
 
 Memory: lowest free RAM 13.1 GB, highest commit 31.1 GB, trainer 1.27 GB, instances 1.85 GB in total.
 
+## Watching the league_test_fix hunter in the game (2026-11-27, build at 0b9986b). Data: `results/league_test_fix/eval/`
+Method: `EvalRunner -nemesisEval 200 -seed 1 -timeScale 100 -sentis cpu`, Windows player, one instance. The RL hunter runs in the game through `HunterBrain` (`-hunterBrain HunterAgent`), with the same observations, moves and decision rate as in training. "Boss hits" counts specials and attacks that reached the hunter, including ones the dash i-frames cancelled.
+
+| Boss | Hunter | Fights | Boss wins | Hunter wins | Timeouts | Mean fight (s) | Hunter HP left | Boss swings | Boss hits | Boss special share |
+|---|---|---|---|---|---|---|---|---|---|---|
+| league_test_fix | scripted bot | 200 | 200 | 0 | 0 | 22.6 | 0.0 | 2,239 | 1,000 | 81% |
+| league_test_fix | RL hunter | 200 | 0 | 200 | 0 | 33.0 | 94.4 | 3,042 | 2,817 | 100% of attacks |
+| v5 (shipped) | RL hunter | 200 | 0 | 200 | 0 | 33.9 | 81.5 | 3,834 | 3,343 | 0% (all basic attacks) |
+
+What the hunter does: about 19% attacks, 13 to 15% dashes, almost all of them dash-left (action 11). Against the league boss, 2,817 specials reached it, 20 damage each, yet it lost only 5.6 HP per fight on average, so about 98% of them landed inside the dash's 0.2 s of invulnerability. Against v5 it lost 18.5 HP per fight from 3,343 basic attacks of 10 damage (about 89% cancelled).
+
+Why it can do this: the hunter observes the exact time left in the boss's telegraph (0.45 s) and decides every 0.2 s, so it can dash on the last decision before the hit. The boss does not observe whether the hunter's dash is ready (0.8 s cooldown), so it cannot learn to bait the dash and strike after it. This uses a real game mechanic, not a bug, but with timing a human does not have. Not yet watched on video: recording needs the GPU, which another job held.
+
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |
