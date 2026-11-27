@@ -142,3 +142,8 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - In-game hunter: `HunterIO.cs` now holds the hunter's observations, mask and moves, used by both `TrainingBridge` (training) and the new `HunterBrain.cs` (Sentis, CPU, decides every 10 physics steps, as in training). `-hunterBrain HunterAgent` puts the RL hunter in control; `-bossModel BossAgent_league` swaps the boss's ONNX. Both models are the league_test_fix exports, copied to `Assets/Resources`. EvalRunner's summary gains `hunter`, attack, dash, hold and away shares and the action counts.
 - Note: files in `Assets/Resources` ship in every build, including WebGL (about 0.6 MB). Move them out before a web release if the web game does not use them.
 - Waiting for a slot: gpu.lock held by another job; Tinker asked for build plus two short tests.
+
+**Fair-dodge fixes** (2026-11-27, Ray: "Both fixes", after the watch test showed the hunter dashing through about 98% of hits)
+- Hunter reaction delay (`HunterIO.Lag`, `-hunterLag 8-15`, trainer `--hunter-lag`): what the hunter sees of the boss (position, HP, state, telegraph timer, stamina, phase) comes from a random 8 to 15 physics steps earlier (0.16 to 0.30 s), drawn fresh each decision. Its own position, HP and cooldowns stay current. Same code in training and in `HunterBrain`.
+- Boss sees the hunter's dash: 20-input boss models get two more inputs, dash ready and invulnerable now. 14- and 18-input models (the shipped v5) are unaffected. `train_league.py --obs 20` is the new default; `--boss-init` widens v5 from 18 to 20 inputs with zero weights on the new ones, checked to give identical outputs on random inputs (max logit difference 0.0).
+- Not yet built or run.

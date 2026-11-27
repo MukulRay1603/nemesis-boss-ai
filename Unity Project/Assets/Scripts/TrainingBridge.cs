@@ -53,6 +53,7 @@ public class TrainingBridge : MonoBehaviour
     float hLastBossHP, hLastPlayerHP;
     readonly float[] hObs = new float[HunterObs];
     readonly float[] hMask = new float[HunterActions];
+    HunterIO.Lag hLag;
 
     // Scene defaults, so randomisation is always around the shipped opponent.
     float baseSpeed, baseSafe, baseCooldown, baseRetreat;
@@ -73,8 +74,9 @@ public class TrainingBridge : MonoBehaviour
         tb.rng = new System.Random(seed);
         tb.randomize = Arg("-randomizePlayer") != "0";
         tb.hunterMode = Arg("-hunter") == "1";
+        tb.hLag = new HunterIO.Lag(seed + 17, HunterIO.Lag.Arg());
         if (Arg("-hunterEvery") != null) tb.hunterEvery = Mathf.Max(1, int.Parse(Arg("-hunterEvery")));
-        if (Arg("-obs") != null) BossAgent.TrainingObsSize = int.Parse(Arg("-obs"));   // 14 or 18
+        if (Arg("-obs") != null) BossAgent.TrainingObsSize = int.Parse(Arg("-obs"));   // 14, 18 or 20
         UnityEngine.Random.InitState(seed);
         Time.timeScale = Mathf.Clamp(Arg("-timeScale") != null ? float.Parse(Arg("-timeScale"), System.Globalization.CultureInfo.InvariantCulture) : 100f, 1f, 100f);
         Application.targetFrameRate = -1;
@@ -91,7 +93,7 @@ public class TrainingBridge : MonoBehaviour
         tb.writer = new BinaryWriter(stream);
         BossAgent.ExternalPolicy = tb.Decide;
         EpisodeStats.Ended += tb.OnEnded;
-        Debug.LogWarning($"[Train] connected to trainer on port {port}, seed {seed}, timeScale {Time.timeScale}, hunter {(tb.hunterMode ? "agent" : "scripted")}");
+        Debug.LogWarning($"[Train] connected to trainer on port {port}, seed {seed}, timeScale {Time.timeScale}, hunter {(tb.hunterMode ? "agent" : "scripted")}, hunter lag {tb.hLag.Min}-{tb.hLag.Max} steps");
     }
 
     void Start()
@@ -167,6 +169,7 @@ public class TrainingBridge : MonoBehaviour
         player.agentControlled = hunterAgentThisEpisode;
         if (hunterAgentThisEpisode) RestoreBaseStats(); else Randomize();
         hunterStep = 0;
+        hLag.Reset();
         hunterAction = 0;
     }
 
@@ -205,9 +208,11 @@ public class TrainingBridge : MonoBehaviour
     {
         if (!hunterMode || !hunterAgentThisEpisode || writer == null) return;
 
+        HunterIO.Write(boss, player, hObs, hMask);
+        hLag.Record(hObs);
         if (hunterStep % hunterEvery == 0)
         {
-            HunterIO.Write(boss, player, hObs, hMask);
+            hLag.Apply(hObs);
             float reward = Shaped(ref hLastBossHP, ref hLastPlayerHP, boss.bossHP, player.playerHP, false);
             writer.Write(1);
             for (int i = 0; i < HunterObs; i++) writer.Write(hObs[i]);

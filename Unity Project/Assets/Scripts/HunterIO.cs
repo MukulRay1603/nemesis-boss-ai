@@ -37,6 +37,68 @@ public static class HunterIO
         if (!player.DashReady) mask[11] = mask[12] = mask[13] = 0f;
     }
 
+    /// <summary>
+    /// Human-like reaction time. Each physics step the hunter's view is recorded; at a decision, everything
+    /// it sees about the boss (position, HP, state, telegraph timer, stamina, phase) is taken from a random
+    /// 8 to 15 steps earlier (0.16 to 0.30 s at 50 Hz), drawn fresh each decision. Its own state (position,
+    /// HP, cooldowns) stays current, as a player knows their own character. Without this the hunter read the
+    /// exact telegraph countdown and dashed through about 98% of hits on the last 0.2 s decision before impact.
+    ///   -hunterLag 8-15   (default)    -hunterLag 0   off
+    /// </summary>
+    public class Lag
+    {
+        static readonly int[] BossFields = { 0, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+        const int Cap = 32;
+        readonly float[][] buf = new float[Cap][];
+        int head, count;
+        readonly System.Random rng;
+        public readonly int Min, Max;
+        public int LastLag { get; private set; }
+
+        public Lag(int seed, string spec)
+        {
+            rng = new System.Random(seed);
+            for (int i = 0; i < Cap; i++) buf[i] = new float[Obs];
+            Min = 8; Max = 15;
+            if (spec == "0") { Min = Max = 0; }
+            else if (!string.IsNullOrEmpty(spec))
+            {
+                var parts = spec.Split('-');
+                Min = int.Parse(parts[0]);
+                Max = parts.Length > 1 ? int.Parse(parts[1]) : Min;
+            }
+            Min = Mathf.Clamp(Min, 0, Cap - 1);
+            Max = Mathf.Clamp(Max, Min, Cap - 1);
+        }
+
+        public static string Arg()
+        {
+            var args = System.Environment.GetCommandLineArgs();
+            int i = System.Array.IndexOf(args, "-hunterLag");
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+
+        public void Reset() { count = 0; }
+
+        /// <summary>Call every physics step with the current (undelayed) observation.</summary>
+        public void Record(float[] obs)
+        {
+            System.Array.Copy(obs, buf[head], Obs);
+            head = (head + 1) % Cap;
+            count = Mathf.Min(count + 1, Cap);
+        }
+
+        /// <summary>Call at a decision, after Record: replaces the boss fields with delayed ones.</summary>
+        public void Apply(float[] obs)
+        {
+            if (Max <= 0 || count == 0) { LastLag = 0; return; }
+            int lag = Mathf.Min(rng.Next(Min, Max + 1), count - 1);
+            int idx = ((head - 1 - lag) % Cap + Cap) % Cap;
+            foreach (int f in BossFields) obs[f] = buf[idx][f];
+            LastLag = lag;
+        }
+    }
+
     /// <summary>Applies the one-shot part of an action (attack or dash) when it is chosen.</summary>
     public static void Press(PlayerController player, int a)
     {

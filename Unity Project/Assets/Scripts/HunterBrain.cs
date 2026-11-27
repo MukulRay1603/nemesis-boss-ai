@@ -27,6 +27,8 @@ public class HunterBrain : MonoBehaviour
     readonly float[] obs = new float[HunterIO.Obs];
     readonly float[] mask = new float[HunterIO.Actions];
     int step, action;
+    HunterIO.Lag lag;
+    public static string LagSpec { get; private set; }
     float lastEpisodeTime;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -80,7 +82,9 @@ public class HunterBrain : MonoBehaviour
                     rnd.ResetSeed();
                 }
         worker = WorkerFactory.CreateWorker(BackendType.CPU, m);   // 19 inputs: CPU is plenty
-        Debug.LogWarning($"[Hunter] RL hunter '{ModelName}' controls the player");
+        lag = new HunterIO.Lag((BossAgent.PolicySeed ?? 0) + 17, HunterIO.Lag.Arg());
+        LagSpec = $"{lag.Min}-{lag.Max}";
+        Debug.LogWarning($"[Hunter] RL hunter '{ModelName}' controls the player, reaction lag {LagSpec} steps");
     }
 
     void FixedUpdate()
@@ -88,13 +92,15 @@ public class HunterBrain : MonoBehaviour
         if (worker == null) return;
         // PlayerController.ResetEpisode clears agentControlled-adjacent state; keep control and restart the
         // decision clock when a new fight begins (episode time goes back to zero).
-        if (boss.EpisodeTime < lastEpisodeTime) { step = 0; action = 0; }
+        if (boss.EpisodeTime < lastEpisodeTime) { step = 0; action = 0; lag.Reset(); }
         lastEpisodeTime = boss.EpisodeTime;
         player.agentControlled = true;
 
+        HunterIO.Write(boss, player, obs, mask);
+        lag.Record(obs);
         if (step % DecideEvery == 0)
         {
-            HunterIO.Write(boss, player, obs, mask);
+            lag.Apply(obs);
             using var o = new TensorFloat(new TensorShape(1, HunterIO.Obs), obs);
             using var k = new TensorFloat(new TensorShape(1, HunterIO.Actions), mask);
             worker.SetInput("obs_0", o);

@@ -133,7 +133,7 @@ class Conn:
         self.s.sendall(struct.pack("<i", int(a)))
 
 
-def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir):
+def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir, hunter_lag="8-15"):
     procs, conns, servers = [], [], []
     for i in range(n):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -143,7 +143,7 @@ def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir)
         servers.append(s)
         args = [exe, "-batchmode", "-nographics", "-nemesisTrain", str(base_port + i),
                 "-seed", str(seed * 1000 + i), "-timeScale", str(time_scale), "-obs", str(boss_obs),
-                "-hunter", "1", "-hunterEvery", str(hunter_every),
+                "-hunter", "1", "-hunterEvery", str(hunter_every), "-hunterLag", str(hunter_lag),
                 "-logFile", os.path.join(log_dir, f"unity_{i}.log")]
         procs.append(subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     for s in servers:
@@ -301,6 +301,24 @@ def running_game():
     return None
 
 
+def widen(state, n_obs):
+    """Load an agent trained with fewer inputs: new inputs get zero weights (mean 0, var 1 in the
+    normaliser), so the widened network starts out choosing exactly as the old one did."""
+    old = state["norm.mean"].shape[0]
+    if old == n_obs:
+        return state
+    assert old < n_obs, f"boss-init has {old} inputs, more than --obs {n_obs}"
+    state = dict(state)
+    extra = n_obs - old
+    state["norm.mean"] = torch.cat([state["norm.mean"], torch.zeros(extra)])
+    state["norm.var"] = torch.cat([state["norm.var"], torch.ones(extra)])
+    for k in ("actor.0.weight", "critic.0.weight"):
+        w = state[k]
+        state[k] = torch.cat([w, torch.zeros(w.shape[0], extra)], 1)
+    print(f"boss-init widened from {old} to {n_obs} inputs (new inputs start at zero weight)", flush=True)
+    return state
+
+
 def frozen(agent):
     c = copy.deepcopy(agent)
     for p in c.parameters():
@@ -334,7 +352,10 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--port", type=int, default=6300)
     ap.add_argument("--run-id", default="league_v6")
-    ap.add_argument("--obs", type=int, default=18, choices=[14, 18], help="boss inputs (18 = with opponent profile)")
+    ap.add_argument("--obs", type=int, default=20, choices=[14, 18, 20],
+                    help="boss inputs (18 = with opponent profile, 20 = also the hunter's dash ready / invulnerable)")
+    ap.add_argument("--hunter-lag", default="8-15",
+                    help="hunter reaction delay in physics steps for what it sees of the boss, min-max; 0 = off")
     ap.add_argument("--hunter-every", type=int, default=10, help="physics steps per hunter decision (10 = 0.2 s)")
     ap.add_argument("--boss-init", default=None, help="start the boss from a train_ppo.py agent.pt (same --obs)")
     ap.add_argument("--snapshot-every", type=int, default=10, help="updates")
@@ -373,7 +394,7 @@ def main():
 
     boss = Agent(a.obs, BOSS_ACT)
     if a.boss_init:
-        boss.load_state_dict(torch.load(a.boss_init))
+        boss.load_state_dict(widen(torch.load(a.boss_init), a.obs))
     hunter = Agent(HUNTER_OBS, HUNTER_ACT)
     boss_opt = torch.optim.Adam(boss.parameters(), lr=a.lr, eps=1e-5)
     hunter_opt = torch.optim.Adam(hunter.parameters(), lr=a.lr, eps=1e-5)
@@ -384,7 +405,7 @@ def main():
     hunter_prev = [None] * a.envs   # (own HP frac, boss HP frac) at the hunter's last decision, per env
 
     procs, conns = launch(a.envs, a.exe, a.port, a.seed, a.time_scale, a.obs, a.hunter_every,
-                          os.path.join(out, "unity_logs"))
+                          os.path.join(out, "unity_logs"), a.hunter_lag)
     n = a.envs
     bs, hs = Streams(n), Streams(n)
     # Per env: who controls each side this fight. None = the learning policy.

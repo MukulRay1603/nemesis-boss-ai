@@ -289,6 +289,7 @@ public class EvalRunner : MonoBehaviour
             int hd = Mathf.Max(1, HunterBrain.Decisions);
             int[] c = HunterBrain.ActionCounts;
             // Same groups as train_league.py's log: 9-10 attack, 11-13 dash, 0 hold, 2/7/8 away.
+            Kv("hunter_lag_steps", Q(HunterBrain.LagSpec));
             Kv("hunter_decisions", HunterBrain.Decisions.ToString());
             Kv("hunter_attack_share", ((c[9] + c[10]) / (float)hd).ToString("F3", inv));
             Kv("hunter_dash_share", ((c[11] + c[12] + c[13]) / (float)hd).ToString("F3", inv));

@@ -69,6 +69,7 @@ public class BossAgent : MonoBehaviour
     public static int TrainingObsSize = BASE_OBS;
     public PlayerProfile Profile { get; } = new PlayerProfile();
     public bool UsesProfile => ObsSize >= BASE_OBS + 4;
+    public bool UsesDashInfo => ObsSize >= BASE_OBS + 6;
 
     private System.Diagnostics.Stopwatch m_SW = new System.Diagnostics.Stopwatch();
 
@@ -450,6 +451,13 @@ public class BossAgent : MonoBehaviour
         obs[12] = episodeTime / maxEpisodeTime;
         obs[13] = 1f / 3f;
         if (UsesProfile) Profile.Write(obs, BASE_OBS);
+        // 20-input models (league with the dash fix): what a player can see of the opponent's dash.
+        // Ready = its 0.8 s cooldown is over; invulnerable = inside a dash's 0.2 s of i-frames.
+        if (UsesDashInfo)
+        {
+            obs[BASE_OBS + 4] = playerController != null && playerController.DashReady ? 1f : 0f;
+            obs[BASE_OBS + 5] = playerController != null && playerController.Invulnerable ? 1f : 0f;
+        }
         return obs;
     }
 
