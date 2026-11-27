@@ -214,14 +214,15 @@ class Streams:
                 torch.tensor(ret, dtype=torch.float32))
 
 
-def ppo_update(agent, opt, data, a):
+def ppo_update(agent, opt, data, a, epochs=None, minibatch=None):
     o, m, act, old_logp, adv, ret = data
     n = o.shape[0]
-    pl = vl = en = 0.0
-    for _ in range(a.epochs):
+    epochs, minibatch = epochs or a.epochs, minibatch or a.minibatch
+    pl = vl = en = kl = 0.0
+    for _ in range(epochs):
         idx = torch.randperm(n)
-        for s in range(0, n, a.minibatch):
-            mb = idx[s:s + a.minibatch]
+        for s in range(0, n, minibatch):
+            mb = idx[s:s + minibatch]
             dist = torch.distributions.Categorical(logits=agent.logits(o[mb], m[mb]))
             logp = dist.log_prob(act[mb])
             ratio = torch.exp(logp - old_logp[mb])
@@ -236,9 +237,10 @@ def ppo_update(agent, opt, data, a):
             nn.utils.clip_grad_norm_(agent.parameters(), 0.5)
             opt.step()
             pl, vl, en = p_loss.item(), v_loss.item(), ent.item()
+            kl = (old_logp[mb] - logp).mean().item()
     with torch.no_grad():
         agent.norm.update(o)
-    return pl, vl, en, n
+    return pl, vl, en, n, kl
 
 
 # ── Machine guard: this runs on Ray's gaming PC ─────────────────────────────
@@ -317,6 +319,11 @@ def main():
     ap.add_argument("--epochs", type=int, default=4)
     ap.add_argument("--minibatch", type=int, default=1024)
     ap.add_argument("--lr", type=float, default=3e-4)
+    # The boss decides only when idle, so it gets about 15% of the hunter's samples per update.
+    # With one shared minibatch size it got 4 gradient steps per update against the hunter's 12.
+    # A smaller boss minibatch gives both sides about the same number of steps.
+    ap.add_argument("--boss-epochs", type=int, default=4)
+    ap.add_argument("--boss-minibatch", type=int, default=256)
     ap.add_argument("--gamma", type=float, default=0.99)
     ap.add_argument("--hunter-gamma", type=float, default=0.995, help="hunter decides ~5x more often")
     ap.add_argument("--lam", type=float, default=0.95)
@@ -407,7 +414,8 @@ def main():
                 "timeout_vs_current", "boss_win_vs_scripted", "boss_special_share", "boss_attack_share",
                 "boss_dodge_share", "hunter_attack_share", "hunter_dash_share", "boss_samples", "hunter_samples",
                 "boss_entropy", "hunter_entropy", "pool",
-                "free_gb", "commit_gb", "trainer_gb", "instances_gb", "instances", "hunter_win_vs_easy", "p_easy"])
+                "free_gb", "commit_gb", "trainer_gb", "instances_gb", "instances", "hunter_win_vs_easy", "p_easy",
+                "boss_kl", "hunter_kl"])
 
     start = time.time()
     rounds, upd = 0, 0
@@ -547,8 +555,8 @@ def main():
                     g["lr"] = a.lr * max(frac, 0.1)
             bd = bs.batch(a.gamma, a.lam)
             hd = hs.batch(a.hunter_gamma, a.lam)
-            b_res = ppo_update(boss, boss_opt, bd, a) if bd is not None else (0, 0, 0, 0)
-            h_res = ppo_update(hunter, hunter_opt, hd, a) if hd is not None else (0, 0, 0, 0)
+            b_res = ppo_update(boss, boss_opt, bd, a, a.boss_epochs, a.boss_minibatch) if bd is not None else (0, 0, 0, 0, 0)
+            h_res = ppo_update(hunter, hunter_opt, hd, a) if hd is not None else (0, 0, 0, 0, 0)
 
             if upd % a.snapshot_every == 0:
                 boss_pool.append(frozen(boss))
@@ -572,7 +580,8 @@ def main():
             free, commit = memory_gb()
             row += [f"{free:.2f}", f"{commit:.2f}", f"{private_gb():.2f}",
                     f"{sum(private_gb(procs[e].pid) for e in alive):.2f}", len(alive),
-                    f"{rate(stats['easy'], 2):.3f}", f"{p_easy():.3f}"]
+                    f"{rate(stats['easy'], 2):.3f}", f"{p_easy():.3f}",
+                    f"{b_res[4]:.4f}", f"{h_res[4]:.4f}"]
             w.writerow(row)
             log.flush()
             print(f"upd {upd} rounds {rounds} {minutes:.1f} min | vs current hunter: boss {row[4]} hunter {row[5]} "

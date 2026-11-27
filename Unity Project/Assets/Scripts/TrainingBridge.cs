@@ -30,8 +30,8 @@ using UnityEngine;
 [DefaultExecutionOrder(-50)]   // hunter actions are set before PlayerController.FixedUpdate runs
 public class TrainingBridge : MonoBehaviour
 {
-    public const int HunterObs = 19;
-    public const int HunterActions = 14;
+    public const int HunterObs = HunterIO.Obs;
+    public const int HunterActions = HunterIO.Actions;
 
     BinaryReader reader;
     BinaryWriter writer;
@@ -207,7 +207,7 @@ public class TrainingBridge : MonoBehaviour
 
         if (hunterStep % hunterEvery == 0)
         {
-            WriteHunterObs();
+            HunterIO.Write(boss, player, hObs, hMask);
             float reward = Shaped(ref hLastBossHP, ref hLastPlayerHP, boss.bossHP, player.playerHP, false);
             writer.Write(1);
             for (int i = 0; i < HunterObs; i++) writer.Write(hObs[i]);
@@ -219,63 +219,9 @@ public class TrainingBridge : MonoBehaviour
             int a = reader.ReadInt32();
             if (a == -1) { Application.Quit(); return; }
             hunterAction = Mathf.Clamp(a, 0, HunterActions - 1);
-            if (hunterAction == 9 || hunterAction == 10) player.agentAttack = true;
-            if (hunterAction >= 11) player.agentDash = true;
+            HunterIO.Press(player, hunterAction);
         }
         hunterStep++;
-        player.agentMove = HunterMove(hunterAction);
-    }
-
-    // Actions are relative to the boss, recomputed every physics step while the action is held:
-    // 0 hold, 1 toward, 2 away, 3 strafe left, 4 strafe right, 5 toward-left, 6 toward-right,
-    // 7 away-left, 8 away-right, 9 attack while closing in, 10 attack in place,
-    // 11 dash left, 12 dash right, 13 dash away.
-    Vector3 HunterMove(int a)
-    {
-        Vector3 to = boss.transform.position - player.transform.position; to.y = 0f;
-        to = to.sqrMagnitude > 1e-6f ? to.normalized : Vector3.forward;
-        Vector3 left = new Vector3(-to.z, 0f, to.x);
-        Vector3 m;
-        switch (a)
-        {
-            case 1: case 9: m = to; break;
-            case 2: case 13: m = -to; break;
-            case 3: case 11: m = left; break;
-            case 4: case 12: m = -left; break;
-            case 5: m = to + left; break;
-            case 6: m = to - left; break;
-            case 7: m = -to + left; break;
-            case 8: m = -to - left; break;
-            default: m = Vector3.zero; break;
-        }
-        return m.sqrMagnitude > 1e-6f ? m.normalized : Vector3.zero;
-    }
-
-    void WriteHunterObs()
-    {
-        Vector3 pp = player.transform.position, bp = boss.transform.position;
-        float lim = Mathf.Max(1f, player.arenaLimit);
-        hObs[0] = Vector3.Distance(new Vector3(pp.x, 0f, pp.z), new Vector3(bp.x, 0f, bp.z)) / 10f;
-        hObs[1] = pp.x / lim;
-        hObs[2] = pp.z / lim;
-        hObs[3] = bp.x / lim;
-        hObs[4] = bp.z / lim;
-        hObs[5] = Mathf.Max(player.playerHP, 0f) / player.maxHP;
-        hObs[6] = Mathf.Max(boss.bossHP, 0f) / boss.maxHP;
-        int s = (int)boss.currentBossState;
-        for (int i = 0; i < 5; i++) hObs[7 + i] = i == s ? 1f : 0f;
-        hObs[12] = Mathf.Clamp01(boss.StateTimeLeft / 1.5f);
-        // The telegraph ring shows which attack is coming, so the hunter may know it too.
-        bool winding = boss.currentBossState == BossAgent.BossState.Telegraph || boss.currentBossState == BossAgent.BossState.Attack;
-        hObs[13] = winding && boss.LastAction == 3 ? 1f : 0f;
-        hObs[14] = Mathf.Clamp01(boss.Stamina / 100f);
-        hObs[15] = boss.currentPhase / 2f;
-        hObs[16] = player.AttackReady ? 1f : 0f;
-        hObs[17] = player.DashReady ? 1f : 0f;
-        hObs[18] = boss.EpisodeTime / 90f;
-
-        for (int i = 0; i < HunterActions; i++) hMask[i] = 1f;
-        if (!player.AttackReady) hMask[9] = hMask[10] = 0f;
-        if (!player.DashReady) hMask[11] = hMask[12] = hMask[13] = 0f;
+        player.agentMove = HunterIO.Move(boss, player, hunterAction);
     }
 }
