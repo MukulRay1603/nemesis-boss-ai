@@ -27,6 +27,7 @@ checkpoints/ (gitignored).
 import argparse
 import copy
 import csv
+import atexit
 import ctypes
 import json
 import os
@@ -146,6 +147,8 @@ def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir,
                 "-hunter", "1", "-hunterEvery", str(hunter_every), "-hunterLag", str(hunter_lag),
                 "-logFile", os.path.join(log_dir, f"unity_{i}.log")]
         procs.append(subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    # A crash in the trainer must not leave instances running (league_test_dash left 10 behind).
+    atexit.register(lambda: [p.kill() for p in procs if p.poll() is None])
     for s in servers:
         s.settimeout(120)
         c, _ = s.accept()
@@ -219,10 +222,13 @@ def ppo_update(agent, opt, data, a, epochs=None, minibatch=None):
     n = o.shape[0]
     epochs, minibatch = epochs or a.epochs, minibatch or a.minibatch
     pl = vl = en = kl = 0.0
+    if n < 8:   # too few samples to normalise advantages; keep the policy as it is
+        return pl, vl, en, n, kl
+    # Equal-size minibatches: a leftover chunk can hold a single sample, whose advantage std is NaN
+    # (this broke the boss at 256 in league_test_dash). k chunks of about n / k samples each instead.
+    k = max(1, round(n / minibatch))
     for _ in range(epochs):
-        idx = torch.randperm(n)
-        for s in range(0, n, minibatch):
-            mb = idx[s:s + minibatch]
+        for mb in torch.randperm(n).chunk(k):
             dist = torch.distributions.Categorical(logits=agent.logits(o[mb], m[mb]))
             logp = dist.log_prob(act[mb])
             ratio = torch.exp(logp - old_logp[mb])
