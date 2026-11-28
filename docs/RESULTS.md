@@ -1,4 +1,4 @@
-# Measured results
+﻿# Measured results
 
 Only measured numbers. Each row says how it was measured and where the raw data is. Re-measurements are added as new rows with their date; old rows are not edited.
 
@@ -166,6 +166,42 @@ Hunter reaction delay 0.16 to 0.30 s; boss with 20 inputs (dash ready, invulnera
 
 No NaN (the first attempt crashed at 1.8 min, see BUILD_NOTES). Boss samples per update 290 to 490, hunter about 4,000. In league_test_fix the hunter's first wins came between minutes 3 and 6, so 0 wins at 3 minutes is not yet a stall. Memory: free RAM 14.9 GB at the lowest, commit 30.9 GB at most, trainer 1.26 GB, all 10 instances 1.86 GB.
 
+## Both fair-dodge fixes, full 15 min test, league_test_dash2 (2026-11-27, 10 instances, Tinker's overnight slot). Data: `results/league_test_dash2/`
+Same setup as league_test_dash above, run to its full 15 minutes: 275 updates, 140,800 rounds, stopped by the time limit.
+
+Training log, wins weighted by fights in each minute:
+
+| Minutes | Boss wins vs current hunter | Hunter wins | Timeouts | Boss special share |
+|---|---|---|---|---|
+| 0 to 1 | 72% | 0% | 28% | 26% |
+| 1 to 2 | 27% | 0% | 73% | 34% |
+| 2 to 3 | 45% | 0% | 55% | 69% |
+| 3 to 4 | 88% | 0% | 12% | 66% |
+| 4 to 5 | 98% | 0% | 2% | 63% |
+| 5 to 6 | 100% | 0% | 0% | 69% |
+| 6 to 7 | 94% | 6% | 0% | 70% |
+| 7 to 8 | 78% | 22% | 0% | 71% |
+| 8 to 9 | 46% | 54% | 0% | 66% |
+| 9 to 10 | 10% | 90% | 0% | 65% |
+| 10 to 15 | 5% to 10% | 90% to 95% | 0% | 48% to 59% |
+
+The boss beat the scripted bot 100% in every minute that had bot fights. Boss samples per update 152 to 797, boss KL at most 0.054. Memory: free RAM 10.7 GB at the lowest, commit 40.1 GB at most (Rogue's GPU render ran at the same time), trainer 1.27 GB, all 10 instances 1.86 GB.
+
+In-game evals of the exported models (Windows build, 200 fights each, seed 1, Sentis CPU). "Delay" is the 0.16 to 0.30 s reaction delay, on by default:
+
+| Boss | Hunter | Fights | Boss wins | Hunter wins | Timeouts | Mean fight (s) | Boss swings | Boss hits | Hunter dash share |
+|---|---|---|---|---|---|---|---|---|---|
+| league_test_dash2 | Scripted bot | 200 | 200 | 0 | 0 | 22.5 | 2,229 | 1,000 | n/a |
+| league_test_dash2 | league_test_dash2 hunter, delay | 200 | 20 | 180 | 0 | 33.0 | 2,531 | 2,213 | 7.8% |
+| league_test_dash2 | league_test_dash2 hunter, no delay | 200 | 199 | 1 | 0 | 13.0 | 1,336 | 1,044 | 10.8% |
+| league_test_dash2 | league_test_fix hunter (old), delay | 200 | 200 | 0 | 0 | 12.4 | 1,338 | 1,063 | 16.3% |
+| v5 (shipped) | league_test_dash2 hunter, delay | 200 | 100 | 100 | 0 | 32.2 | 3,584 | 3,141 | 11.3% |
+
+What this shows:
+- The new hunter does not win by dodging. The boss landed 87% of its swings on it (2,213 of 2,531), where the old hunter, without the delay, cancelled about 98% of hits with dash i-frames in the watch test. It wins by trading damage: fights end with the boss at 8.3 HP on average and the hunter at 52.0.
+- With the delay turned off, the same hunter loses 199 of 200. It learned its timing against the delayed view, so the delay is now part of how it plays, not a handicap it gets around.
+- Against the shipped v5 boss it wins half its fights. v5 answered it almost only with plain attacks (3,578 of 3,621 actions), the new boss mostly with specials and dodges.
+- 15 minutes is short. The hunter led for the last 6 minutes, so a longer run is needed to see whether the boss answers back.
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |
