@@ -198,10 +198,44 @@ In-game evals of the exported models (Windows build, 200 fights each, seed 1, Se
 | v5 (shipped) | league_test_dash2 hunter, delay | 200 | 100 | 100 | 0 | 32.2 | 3,584 | 3,141 | 11.3% |
 
 What this shows:
-- The new hunter does not win by dodging. The boss landed 87% of its swings on it (2,213 of 2,531), where the old hunter, without the delay, cancelled about 98% of hits with dash i-frames in the watch test. It wins by trading damage: fights end with the boss at 8.3 HP on average and the hunter at 52.0.
+- Correction (2026-11-28): an earlier version of this line said the boss "landed 87% of its swings" and that the hunter does not win by dodging. That was wrong. `boss_hits` counts every hit that connects, including those that dash i-frames cancel (`PlayerController.TakeDamage` returns early while invulnerable), so it is not damage. Damage actually taken was 48.0 HP per fight over 11.1 connecting hits, and each hit is at least 10, so at most 43% of them dealt damage: the hunter cancelled at least 57% with dash i-frames, even with the delay.
 - With the delay turned off, the same hunter loses 199 of 200. It learned its timing against the delayed view, so the delay is now part of how it plays, not a handicap it gets around.
 - Against the shipped v5 boss it wins half its fights. v5 answered it almost only with plain attacks (3,578 of 3,621 actions), the new boss mostly with specials and dodges.
 - 15 minutes is short. The hunter led for the last 6 minutes, so a longer run is needed to see whether the boss answers back.
+
+## 3 hour league run with both fair-dodge fixes, league_v8 (2026-11-28, 05:52 to 08:52, 10 instances, Ray: "Run 3 hours ok", slot from Tinker). Data: `results/league_v8/`
+Same setup as league_test_dash2, from the v5 boss: 3,577 updates, 1,831,424 rounds, stopped by the time limit. No crash, all 10 instances stayed up.
+
+| Minutes | Boss wins vs current hunter | Hunter wins | Timeouts | Boss special share | Hunter dash share |
+|---|---|---|---|---|---|
+| 0 to 30 | 29% | 69% | 2% | 56% | 10.0% |
+| 30 to 60 | 19% | 81% | 0% | 41% | 8.7% |
+| 60 to 90 | 13% | 87% | 0% | 46% | 9.3% |
+| 90 to 120 | 27% | 73% | 0% | 43% | 10.1% |
+| 120 to 150 | 21% | 79% | 0% | 39% | 10.2% |
+| 150 to 180 | 17% | 83% | 0% | 49% | 10.4% |
+
+Boss vs scripted bot: 100% in every update that had bot fights. Memory: free RAM 14.4 GB at the lowest, commit 32.1 GB at most, trainer 1.27 GB, all 10 instances 1.86 GB.
+
+In-game evals (200 fights each, seed 1, Sentis CPU, delay on unless noted). "Damage share" = damage the hunter took / (connecting hits x 10); each hit does 10 or 20, so this is an upper bound on the share of connecting hits that dealt damage:
+
+| Boss | Hunter | Boss wins | Hunter wins | Timeouts | Mean fight (s) | Damage taken per fight | Connecting hits per fight | Damage share at most |
+|---|---|---|---|---|---|---|---|---|
+| v8 | Scripted bot | 200 | 0 | 0 | 26.4 | 100.0 | 5.0 | n/a (no i-frames) |
+| v8 | v8 hunter | 6 | 194 | 0 | 32.3 | 11.6 | 16.8 | 7% |
+| v8 | v8 hunter, no delay | 200 | 0 | 0 | 15.4 | 100.0 | 7.3 | n/a |
+| v8 | league_test_dash2 hunter | 93 | 107 | 0 | 28.6 | 79.3 | 12.9 | 61% |
+| league_test_dash2 | v8 hunter | 20 | 180 | 0 | 30.3 | 39.5 | 11.9 | 33% |
+| v5 (shipped) | v8 hunter | 1 | 199 | 0 | 32.8 | 9.6 | 17.2 | 6% |
+| league_test_dash2 | league_test_dash2 hunter | 20 | 180 | 0 | 33.0 | 48.0 | 11.1 | 43% |
+| v5 (shipped) | league_test_dash2 hunter | 100 | 100 | 0 | 32.2 | 88.4 | 15.7 | 56% |
+
+What this shows:
+- The dodge exploit is back, with the delay on. The v8 hunter cancels at least 93% of the boss's connecting hits with dash i-frames (7% at most deal damage) and beats every boss: v8 194/200, v5 199/200. Its dash share is only about 10%, so the dashes are timed, not spammed.
+- The delay did not stop it, it only shifted the timing. With the delay off the same hunter loses 200/200. A random 0.16 to 0.30 s lag still leaves the telegraph timer (input 12, state time left) exact to within 0.14 s, and the i-frames last 0.2 s, so a fixed dash timing works for every lag in the range.
+- The boss did improve: against the league_test_dash2 hunter it wins 93/200, where the league_test_dash2 boss won 20/200. It still beats the scripted bot 200/200.
+- The boss gets dash ready and invulnerable as inputs, but has no move that beats a timed dash (a delayed or feinted swing), so seeing the dash does not help it.
+- Next step is Ray's call (D-004), see D-023 in DECISIONS.md.
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |
