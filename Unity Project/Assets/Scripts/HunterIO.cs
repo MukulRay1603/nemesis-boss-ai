@@ -9,6 +9,16 @@ public static class HunterIO
     public const int Obs = 19;
     public const int Actions = 14;
 
+    /// <summary>Input 12 (time left in the boss's state). Off by default; -hunterTimer 1 turns it on.</summary>
+    public static readonly bool ShowTimer = ReadShowTimer();
+
+    static bool ReadShowTimer()
+    {
+        var args = System.Environment.GetCommandLineArgs();
+        int i = System.Array.IndexOf(args, "-hunterTimer");
+        return i >= 0 && i + 1 < args.Length && args[i + 1] == "1";
+    }
+
     public static void Write(BossAgent boss, PlayerController player, float[] obs, float[] mask)
     {
         Vector3 pp = player.transform.position, bp = boss.transform.position;
@@ -22,7 +32,11 @@ public static class HunterIO
         obs[6] = Mathf.Max(boss.bossHP, 0f) / boss.maxHP;
         int s = (int)boss.currentBossState;
         for (int i = 0; i < 5; i++) obs[7 + i] = i == s ? 1f : 0f;
-        obs[12] = Mathf.Clamp01(boss.StateTimeLeft / 1.5f);
+        // The exact countdown to the end of the boss's state is hidden (D-023): a player sees the wind-up,
+        // not a timer. With it, the hunter timed its dash i-frames through over 93% of hits even with the
+        // reaction delay. Kept as a zero input so the model shape stays 19. -hunterTimer 1 restores it, for
+        // evaluating hunters trained before this change.
+        obs[12] = ShowTimer ? Mathf.Clamp01(boss.StateTimeLeft / 1.5f) : 0f;
         // The telegraph ring shows which attack is coming, so the hunter may know it too.
         bool winding = boss.currentBossState == BossAgent.BossState.Telegraph || boss.currentBossState == BossAgent.BossState.Attack;
         obs[13] = winding && boss.LastAction == 3 ? 1f : 0f;

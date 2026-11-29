@@ -134,7 +134,7 @@ class Conn:
         self.s.sendall(struct.pack("<i", int(a)))
 
 
-def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir, hunter_lag="8-15"):
+def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir, hunter_lag="8-15", hunter_timer=0):
     procs, conns, servers = [], [], []
     for i in range(n):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -144,7 +144,7 @@ def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir,
         servers.append(s)
         args = [exe, "-batchmode", "-nographics", "-nemesisTrain", str(base_port + i),
                 "-seed", str(seed * 1000 + i), "-timeScale", str(time_scale), "-obs", str(boss_obs),
-                "-hunter", "1", "-hunterEvery", str(hunter_every), "-hunterLag", str(hunter_lag),
+                "-hunter", "1", "-hunterEvery", str(hunter_every), "-hunterLag", str(hunter_lag), "-hunterTimer", str(hunter_timer),
                 "-logFile", os.path.join(log_dir, f"unity_{i}.log")]
         procs.append(subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     # A crash in the trainer must not leave instances running (league_test_dash left 10 behind).
@@ -362,6 +362,8 @@ def main():
                     help="boss inputs (18 = with opponent profile, 20 = also the hunter's dash ready / invulnerable)")
     ap.add_argument("--hunter-lag", default="8-15",
                     help="hunter reaction delay in physics steps for what it sees of the boss, min-max; 0 = off")
+    ap.add_argument("--hunter-timer", type=int, default=0, choices=[0, 1],
+                    help="1 = hunter sees the exact time left in the boss's state (input 12); 0 = hidden (D-023)")
     ap.add_argument("--hunter-every", type=int, default=10, help="physics steps per hunter decision (10 = 0.2 s)")
     ap.add_argument("--boss-init", default=None, help="start the boss from a train_ppo.py agent.pt (same --obs)")
     ap.add_argument("--snapshot-every", type=int, default=10, help="updates")
@@ -411,7 +413,7 @@ def main():
     hunter_prev = [None] * a.envs   # (own HP frac, boss HP frac) at the hunter's last decision, per env
 
     procs, conns = launch(a.envs, a.exe, a.port, a.seed, a.time_scale, a.obs, a.hunter_every,
-                          os.path.join(out, "unity_logs"), a.hunter_lag)
+                          os.path.join(out, "unity_logs"), a.hunter_lag, a.hunter_timer)
     n = a.envs
     bs, hs = Streams(n), Streams(n)
     # Per env: who controls each side this fight. None = the learning policy.

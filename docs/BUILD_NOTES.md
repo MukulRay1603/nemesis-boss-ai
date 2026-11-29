@@ -156,3 +156,8 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - Found while reading the evals: `boss_hits` counts connecting hits including ones cancelled by dash i-frames, so it is not damage. The league_test_dash2 write-up had used it as damage and concluded the hunter no longer dodges; corrected in RESULTS.md. Damage taken per fight is the measure now used.
 - Result: the hunter still times its dashes through at least 93% of hits with the delay on. Options for Ray in D-023. Not acted on.
 - Intermediates (checkpoints, unity_logs) sent to the Recycle Bin.
+
+**Telegraph timer hidden from the hunter** (2026-11-28, D-023, Ray: "Hide the telegraph timer")
+- `HunterIO.Write` sets input 12 (time left in the boss's state) to 0, so the hunter knows which state the boss is in (delayed 0.16 to 0.30 s) but not when it ends. Input count stays 19, so older hunter ONNX files still load. `-hunterTimer 1` in the game and `--hunter-timer 1` in `train_league.py` turn it back on, for evaluating hunters trained with it.
+- Hunters trained before this (league_test_fix, league_test_dash2, league_v8) saw the timer; their results with it hidden are not comparable to the ones above. A new hunter has to be trained.
+- Built (Windows, success). Not yet run: needs a Tinker slot.
