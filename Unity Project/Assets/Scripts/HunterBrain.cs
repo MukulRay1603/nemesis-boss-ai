@@ -8,6 +8,10 @@ using UnityEngine;
 ///
 ///     -hunterBrain HunterAgent        name of a ModelAsset under Assets/Resources
 ///     -bossModel   BossAgent_league   optional: swap the boss's ONNX for one under Assets/Resources
+///     -watchBot                       in a normal window, keep the scripted bot for Watch mode
+///
+/// In a normal window (no eval, train or record flag) Watch mode uses the shipped hunter, Resources/HunterAgent,
+/// by default. Fight mode hands the player back to the human: the brain idles while humanControlled is set.
 ///
 /// Works with every EvalRunner mode (-nemesisEval / -nemesisRecord) and in a normal window.
 /// Action sampling is seeded from BossAgent.PolicySeed when the eval runner sets it.
@@ -18,6 +22,8 @@ public class HunterBrain : MonoBehaviour
     public const int DecideEvery = 10;
 
     public static string ModelName { get; private set; }
+    /// <summary>True when an RL hunter is loaded (it plays whenever the human is not in control).</summary>
+    public static bool Active { get; private set; }
     public static int Decisions { get; private set; }
     public static readonly int[] ActionCounts = new int[HunterIO.Actions];
 
@@ -50,7 +56,16 @@ public class HunterBrain : MonoBehaviour
         }
 
         string name = Arg("-hunterBrain");
-        if (name == null) return;
+        if (name == null)
+        {
+            // Normal window: the RL hunter plays Watch mode, unless -watchBot asks for the scripted bot.
+            bool tool = false;
+            foreach (var f in new[] { "-nemesisEval", "-nemesisRecord", "-nemesisFrames" })
+                if (System.Array.IndexOf(args, f) >= 0) tool = true;
+            if (tool || System.Array.IndexOf(args, "-watchBot") >= 0) return;
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+            name = "HunterAgent";
+        }
         var model = Resources.Load<ModelAsset>(name);
         if (model == null) { Debug.LogError($"[Hunter] model '{name}' not found in Resources"); return; }
         var hb = new GameObject("HunterBrain").AddComponent<HunterBrain>();
@@ -65,6 +80,7 @@ public class HunterBrain : MonoBehaviour
         player = b.player.GetComponent<PlayerController>();
         asset = a;
         ModelName = name;
+        Active = true;
         player.humanControlled = false;
         player.agentControlled = true;
     }
@@ -94,6 +110,13 @@ public class HunterBrain : MonoBehaviour
         // decision clock when a new fight begins (episode time goes back to zero).
         if (boss.EpisodeTime < lastEpisodeTime) { step = 0; action = 0; lag.Reset(); }
         lastEpisodeTime = boss.EpisodeTime;
+        if (player.humanControlled)
+        {
+            // Fight mode: the human plays. Start clean when Watch mode comes back.
+            player.agentControlled = false;
+            step = 0; action = 0; lag.Reset();
+            return;
+        }
         player.agentControlled = true;
 
         HunterIO.Write(boss, player, obs, mask);
@@ -119,5 +142,5 @@ public class HunterBrain : MonoBehaviour
         player.agentMove = HunterIO.Move(boss, player, action);
     }
 
-    void OnDestroy() => worker?.Dispose();
+    void OnDestroy() { worker?.Dispose(); Active = false; }
 }

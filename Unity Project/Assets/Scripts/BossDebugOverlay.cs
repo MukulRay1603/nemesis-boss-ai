@@ -357,7 +357,7 @@ public class BossDebugOverlay : MonoBehaviour
             SetBar(playerFill, rx, playerShown, BarW, BarH, 1f, true);
             SetBar(playerChip, rx, playerChipShown, BarW, BarH, 0.55f, true);
             playerHP.text = $"{php:0} / {player.maxHP:0}";
-            playerSub.text = Human ? "YOU" : "SCRIPTED BOT";
+            playerSub.text = Human ? "YOU" : HunterBrain.Active ? "RL HUNTER" : "SCRIPTED BOT";
         }
         int secs = Mathf.FloorToInt(boss.EpisodeTime);
         clock.text = $"{secs / 60}:{secs % 60:00}";

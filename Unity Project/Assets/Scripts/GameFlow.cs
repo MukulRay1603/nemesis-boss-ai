@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Start screen and game mode.
-///   Watch  the scripted bot fights the AI boss (the evaluated setup)
+///   Watch  the co-trained RL hunter fights the AI boss (the scripted bot with -watchBot)
 ///   Fight  you control the hunter (WASD, Space / click to attack, Shift to dash)
 /// The fight keeps running behind the start screen. Switching mode restarts the current fight.
 /// Not created in -nemesisEval, -nemesisTrain or -nemesisRecord runs.
@@ -73,7 +73,7 @@ public class GameFlow : MonoBehaviour
                     TextAlignmentOptions.Center, 1f, UiKit.Muted);
 
         MakeButton(card, "FIGHT", "you vs the AI", new Vector2(W * 0.5f - 230, -196), () => Choose(true), true);
-        MakeButton(card, "WATCH", "AI vs scripted bot", new Vector2(W * 0.5f + 10, -196), () => Choose(false), false);
+        MakeButton(card, "WATCH", HunterBrain.Active ? "AI vs AI hunter" : "AI vs scripted bot", new Vector2(W * 0.5f + 10, -196), () => Choose(false), false);
 
         UiKit.Label(card, TouchControls.Active ? "TAP A MODE" : "ENTER  fight        ESC  watch", 11, new Vector2(0, -318), new Vector2(W, 16),
                     TextAlignmentOptions.Center, 6f, UiKit.Faint);

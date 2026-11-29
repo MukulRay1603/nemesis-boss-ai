@@ -1,10 +1,10 @@
 # Nemesis Boss AI
 
-A boss fight in Unity where the boss's decisions come from a PPO policy (trained with ML-Agents, exported to ONNX, run in-game with Unity Sentis). The boss fights a scripted player bot in a walled arena. A separate Python bridge can add LLM-generated taunts.
+A boss fight in Unity where the boss's decisions come from a PPO policy, exported to ONNX and run in-game with Unity Sentis. In version 3.0 the boss was trained in a self-play league against a second policy, an RL hunter that uses the player's moveset, so it had to learn to fight an opponent that adapts back. You can fight the boss yourself or watch it fight the trained hunter. A separate Python bridge can add LLM-generated taunts.
 
 ![Nemesis fight](media/preview.png)
 
-**Versions.** The original April 2026 build (white arena) is kept unchanged under tag [`v1.0-legacy`](../../tree/v1.0-legacy). [docs/VERSIONS.md](docs/VERSIONS.md) lists every version since, what changed and what each step showed.
+**Versions.** This README describes 3.0. The original April 2026 build (white arena) is kept unchanged under tag [`v1.0-legacy`](../../tree/v1.0-legacy). [docs/VERSIONS.md](docs/VERSIONS.md) lists every version since, what changed and what each step showed.
 
 ![Nemesis 1.0 legacy: white boss and hunter in the original arena](docs/gallery/legacy.gif)
 
@@ -12,9 +12,11 @@ A boss fight in Unity where the boss's decisions come from a PPO policy (trained
 
 ## What it does
 
-- **Policy-driven boss.** Every time the boss is idle it reads 14 observations and asks the ONNX policy for one of four actions: idle, attack, dodge or special attack. The chosen action then plays out through a fixed state machine: Idle, Telegraph (wind-up), Attack, Recovery (vulnerable), Dodge.
+- **Policy-driven boss.** Every time the boss is idle it reads its observations (20 for the shipped model, see [below](#observation-vector)) and asks the ONNX policy for one of four actions: idle, attack, dodge or special attack. The chosen action then plays out through a fixed state machine: Idle, Telegraph (wind-up), Attack, Recovery (vulnerable), Dodge.
+- **Co-trained RL hunter.** A second PPO policy controls the player character with the same moves a human has (move, attack, dash with 0.2 s of invulnerability), deciding every 0.2 s. It sees what a player sees, about 0.16 to 0.30 s late, and not the exact countdown of the boss's wind-up. Earlier hunters without these limits beat every boss by timing their dashes to the frame (see [docs/RESULTS.md](docs/RESULTS.md)).
+- **Two modes.** Fight: you control the hunter (WASD, Space or click to attack, Shift to dash; touch controls on phones). Watch: the RL hunter fights the boss. `-watchBot` puts the old scripted bot back in Watch mode.
 - **Phase escalation.** Below 66% and 33% HP the boss speeds up (x1.3, x1.6) and its recovery window shrinks (0.85 s, 0.65 s, 0.45 s).
-- **Scripted opponent.** `PlayerController` keeps its distance, punishes the boss during Recovery, and dodges wind-ups.
+- **Scripted opponent.** `PlayerController` also has a scripted bot that keeps its distance, punishes the boss during Recovery, and dodges wind-ups. It is the opponent in the older evaluation tables.
 - **AI overlay.** A minimal HUD (soft-shadowed type and hairline bars, no panels) shows the boss's current state, the policy's probability for each action at the last decision (read from the model's softmax layer), the time each decision took, and the action mix per phase as stacked bars.
 - **Presentation layer.** A third-person lock-on camera, energy blades with procedural sword animation tied to the boss's real state machine, telegraph rings that show attack range and wind-up progress, hit sparks, damage numbers, phase-coloured arena lighting and post-processing. All of it is visual only and does not change fight outcomes (verified below).
 - **Graphics presets.** Low, Medium, High and Ultra, plus Auto, which picks one from the machine's VRAM, CPU threads and shader level.
@@ -22,7 +24,27 @@ A boss fight in Unity where the boss's decisions come from a PPO policy (trained
 
 ## Measured results
 
-All numbers below were measured in the real Unity build (not a re-implementation), with the commands in [Reproducing the evaluation](#reproducing-the-evaluation). Episodes are 90 s at most. The opponent is the scripted player bot in every run.
+All numbers below were measured in the real Unity build (not a re-implementation), with the commands in [Reproducing the evaluation](#reproducing-the-evaluation). Episodes are 90 s at most.
+
+### 3.0: bosses against learned hunters
+
+200 fights per cell, seed 1. Both hunters were trained with the reaction delay and without the wind-up countdown, and play with them here. "v9 hunter" is the strongest hunter, from the last 3-hour league run. Data: [`results/league_v9/eval/`](results/league_v9/eval/).
+
+| Boss | vs hard bot | vs notimer hunter | vs v9 hunter | Special share vs hunters |
+|---|---|---|---|---|
+| League v8 (shipped) | 200/200 | 178/200 | 71/200 | 47% to 53% |
+| League v9 | 200/200 | 193/200 | 60/200 | 71% to 77% |
+| League notimer (15 min run) | 200/200 | 139/200 | 3/200 | 74% to 76% |
+| v5 (scripted-bot training) | 200/200 | 72/200 | 19/200 | 67% to 75% |
+| v3 (original) | 163/200, 37 timeouts | 130/200 | 37/200 | 0% |
+
+Boss wins out of 200. The v8 and v9 bosses are about equally strong against the two hunters (62% and 63% of 400 fights). v8 ships because it uses its special attack about half the time against hunters instead of 71% to 77%, which is the variety the league was meant to produce. Against the v9 hunter, the v8 boss loses 129 of 200, but the hunter finishes with about 20 of 100 HP left on average, so most fights are close. The v9 hunter cancels roughly half of the hits that reach it with dash invulnerability; with the wind-up countdown visible, an earlier hunter cancelled over 93%.
+
+Bosses trained only against scripted bots (v3, v5) lose most fights to the learned hunters, even though v5 beats both bots every time. Every number, including the training curves, is in [docs/RESULTS.md](docs/RESULTS.md).
+
+### Against the scripted bot
+
+The opponent is the scripted player bot in every run below.
 
 The default bot is the scene's scripted opponent; the hard bot moves 30% faster, attacks 25% more often and keeps a wider gap. The FSM boss deals 10 damage, matched to the RL boss (results from before the bug fixes are kept in `eval/unity_pre_fix/`).
 
@@ -132,27 +154,30 @@ The older `eval/run_eval.py` is a standalone Python re-implementation of the fig
 
 ## The gameplay clip
 
-`media/nemesis_fight_seed21_1080p60.mp4` (78 s, 1920x1080, 60 fps, about 55 MB, gitignored) is one full fight, seed 21, Ultra preset, recorded offscreen with:
+`media/nemesis3_two_fights_1080p60.mp4` (68.9 s, 1920x1080, 60 fps, about 65 MB, gitignored) is two full fights between the shipped boss and the v9 hunter, Ultra preset, recorded offscreen. Each fight was recorded with:
 
 ```powershell
-& ".\Unity Project\Builds\Windows\Nemesis.exe" -batchmode -nemesisRecord 78 -fps 60 -seed 21 -sentis cpu -quality ultra -ffmpeg ffmpeg -out media\nemesis_fight_seed21_1080p60
+& ".\Unity Project\Builds\Windows\Nemesis.exe" -batchmode -nemesisRecord 60 -fights 1 -fps 60 -seed 13 -sentis cpu -quality ultra -ffmpeg ffmpeg -hunterBrain HunterAgent -out media\nemesis3_fight_seed13_1080p60
 ```
 
-The boss wins at 74.8 s with 80/300 HP left, after reaching its third phase. The same seed run headless gives the identical result.
+Seed 13: the boss wins at 33.3 s with 10/300 HP left. Seed 8: the hunter wins at 35.6 s with 10/100 HP left. Both reach the boss's third phase, and each matches the same seed run headless. The 2.x clip of the v3 boss against the scripted bot (`media/nemesis_fight_seed21_1080p60.mp4`, seed 21) is kept.
 
 ## Combat values (from the scene)
 
 | | Boss | Player bot | FSM baseline |
 |---|---|---|---|
 | HP | 300 | 100 | 300 |
-| Damage | 10 (special 20) | 10 | 8 |
+| Damage | 10 (special 20) | 10 | 10 (8 in the scene file) |
 | Range | 2.5 | 2.8 | 2.4 |
 | Attack cooldown | state machine | 1.2 s | 1.2 s |
 | Move speed | 3.0 (x1.3, x1.6 by phase) | 2.0 | 3.0 |
+| Dash | | 0.2 s invulnerable, 0.8 s cooldown (human and RL hunter only) | |
 
 Boss state timings: Idle 0.35 s, Telegraph 0.45 s, Attack 0.30 s, Recovery 0.85 / 0.65 / 0.45 s by phase, Dodge 0.50 s. The special attack needs 20 stamina unless the boss is in phase 3.
 
-## Observation vector (14 floats)
+## Observation vector
+
+The boss reads 14, 18 or 20 floats, depending on the model; the game takes the size from the ONNX input. The shipped model uses 20.
 
 | Index | Feature |
 |---|---|
@@ -165,10 +190,31 @@ Boss state timings: Idle 0.35 s, Telegraph 0.45 s, Attack 0.30 s, Recovery 0.85 
 | 11 | stamina / 100 |
 | 12 | episode time / 90 |
 | 13 | constant 1/3 (curriculum player speed during training) |
+| 14 to 17 | opponent profile: aggression, evasion, range, pressure (v5 and later) |
+| 18, 19 | opponent's dash ready, opponent invulnerable (league models) |
+
+The hunter reads 19 floats (`HunterIO.cs`): distance and positions, both HP values, the boss's state (one-hot), whether the coming swing is a special, the boss's stamina and phase, its own attack and dash readiness, and the episode time. Input 12, the time left in the boss's state, is kept at 0.
 
 ## Training
 
-The shipped model (`results/boss_v3/`, copied to `Unity Project/Assets/Models/BossAgent.onnx`) was trained with ML-Agents PPO for 300,000 steps using `config/boss_ppo.yaml` (batch 1024, buffer 10240, learning rate 3e-4 linear, gamma 0.99, lambda 0.95, epsilon 0.2, 2 x 256 hidden units, normalised inputs). The training-time agent is preserved, commented out, in git history (`a13f261`, `BossAgent.cs`).
+**3.0, self-play league** (`training/train_league.py`). A custom PPO trainer in PyTorch drives 10 headless copies of the game over TCP (`TrainingBridge.cs`). In each fight the current boss plays the current hunter, a past snapshot of either side, or (15% of fights) the scripted bot. The boss starts from v5. The hunter's reward is weighted by HP so even trades are worth taking, and a timeout counts as a loss. Both policies are 2 x 256 MLPs; the boss decides at each Idle, the hunter every 0.2 s.
+
+```powershell
+python training/train_league.py --envs 10 --max-hours 3 --run-id league_v9 --boss-init results/ppo_v5/agent.pt
+```
+
+| Run | Length | What it found | Kept |
+|---|---|---|---|
+| league_v6, v7 | 11 to 20 min | hunter stalled to the timeout (reward problem) | record only |
+| league_test_fix | 15 min | hunter dashed through about 98% of hits by reading the exact wind-up countdown | record only |
+| league_v8 | 3 h | with a 0.16 to 0.30 s reaction delay, still over 93% | boss shipped |
+| league_v9 | 3 h | countdown hidden: the lead changes hands, the hunter cancels about half of hits | hunter shipped |
+
+Decisions behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md) (D-019 to D-024).
+
+**v4, v5** (`training/train_ppo.py`): the same trainer against randomised scripted bots, 75 minutes each.
+
+**v3 (1.0)**: the original model (`results/boss_v3/`) was trained with ML-Agents PPO for 300,000 steps using `config/boss_ppo.yaml` (batch 1024, buffer 10240, learning rate 3e-4 linear, gamma 0.99, lambda 0.95, epsilon 0.2, 2 x 256 hidden units, normalised inputs). The training-time agent is preserved, commented out, in git history (`a13f261`, `BossAgent.cs`).
 
 | Run | Steps | Final mean reward |
 |---|---|---|
@@ -187,10 +233,12 @@ The shipped model (`results/boss_v3/`, copied to `Unity Project/Assets/Models/Bo
 
 ## Known issues
 
-1. **Train/deploy mismatch.** The policy was trained with one action per physics step, damage on every step in range, 100 HP on both sides, 15 s episodes and no state machine. In the shipped game it is queried once per state-machine cycle, with 300/100 HP and 90 s episodes, and observation 12 is time / 90 instead of time / 15. Retraining in the current game is the likely fix.
-2. **Special attack in phase 3.** The action mask allows the special attack in phase 3 even with stamina below 20, but the attack then deals no damage.
-3. **Uneven baseline.** The scene gives the FSM baseline 8 damage while the RL boss deals 10. The table includes a matched 10-damage run.
-4. **Missing volume profile on fresh clones.** The scene's post-processing profile (`SampleSceneProfile.asset`) is gitignored. The runtime visual layer replaces it, so this only matters with `-noFx`.
+1. **Fixed: train/deploy mismatch (v3).** v3 was trained in an earlier version of the game. v4 and later were trained in the shipped game.
+2. **Fixed: special attack in phase 3** dealt no damage below 20 stamina (D-012).
+3. **Fixed: uneven baseline.** The FSM baseline now deals 10, matched to the RL boss.
+4. **Eval-only models ship in every build.** `Assets/Resources` holds the models used in the evaluation tables (about 10 small ONNX files). Move them out before a web release; the game only needs `Models/BossAgent.onnx` and `Resources/HunterAgent.onnx`.
+5. **Not tested with people.** The shipped boss was chosen against learned and scripted opponents. How it feels to a human player has not been playtested.
+6. **Missing volume profile on fresh clones.** The scene's post-processing profile (`SampleSceneProfile.asset`) is gitignored. The runtime visual layer replaces it, so this only matters with `-noFx`.
 
 ## Project structure
 
@@ -204,12 +252,18 @@ nemesis-boss-ai/
     run_eval.py           older Python re-implementation (see note above)
   llm_layer/              taunt bridge and guardrails config
   media/                  recorded clips (gitignored, except preview.png)
-  results/                ML-Agents runs: ONNX, checkpoints, logs
+  results/                training runs: ONNX, logs, in-game evals (league_v9/eval/ for 3.0)
+  training/               custom PPO trainers: train_league.py (3.0), train_ppo.py (v4, v5)
+  docs/                   RESULTS, DECISIONS, VERSIONS, BUILD_NOTES
   train_rllib.py          RLlib distributed PPO benchmark
   Unity Project/
     Assets/Scripts/
       BossAgent.cs        Sentis inference + boss state machine + phases
-      PlayerController.cs scripted player bot
+      PlayerController.cs player: human input, RL hunter actions, or the scripted bot
+      HunterBrain.cs      runs the RL hunter in the game (Watch mode, evals, recording)
+      HunterIO.cs         hunter observations, reaction delay, moves (shared with training)
+      TrainingBridge.cs   TCP link to the Python trainers
+      GameFlow.cs         start screen, Fight and Watch modes
       ScriptedBoss.cs     FSM baseline boss
       EvalRunner.cs       headless evaluation, frame timing, offscreen recording
       BossDebugOverlay.cs AI overlay
