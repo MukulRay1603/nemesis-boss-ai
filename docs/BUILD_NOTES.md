@@ -160,4 +160,4 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 **Telegraph timer hidden from the hunter** (2026-11-28, D-023, Ray: "Hide the telegraph timer")
 - `HunterIO.Write` sets input 12 (time left in the boss's state) to 0, so the hunter knows which state the boss is in (delayed 0.16 to 0.30 s) but not when it ends. Input count stays 19, so older hunter ONNX files still load. `-hunterTimer 1` in the game and `--hunter-timer 1` in `train_league.py` turn it back on, for evaluating hunters trained with it.
 - Hunters trained before this (league_test_fix, league_test_dash2, league_v8) saw the timer; their results with it hidden are not comparable to the ones above. A new hunter has to be trained.
-- Built (Windows, success). Not yet run: needs a Tinker slot.
+- Built (Windows, success). 15 min test league_test_notimer (22:45, Tinker slot): no crash, all instances closed. Models in `Assets/Resources` as `HunterAgent_nt.onnx` and `BossAgent_nt.onnx`, rebuilt, six 200-fight evals. Results in RESULTS.md: the exploit is gone, hunter wins about 30%.

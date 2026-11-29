@@ -236,6 +236,38 @@ What this shows:
 - The boss did improve: against the league_test_dash2 hunter it wins 93/200, where the league_test_dash2 boss won 20/200. It still beats the scripted bot 200/200.
 - The boss gets dash ready and invulnerable as inputs, but has no move that beats a timed dash (a delayed or feinted swing), so seeing the dash does not help it.
 - Next step is Ray's call (D-004), see D-023 in DECISIONS.md.
+## Telegraph timer hidden from the hunter, league_test_notimer (2026-11-28, 22:45, 15 min, 10 instances, D-023, slot from Tinker). Data: `results/league_test_notimer/`
+Same setup as league_test_dash2 (from v5, 0.16 to 0.30 s delay, boss with 20 inputs), with the hunter's input 12 (time left in the boss's state) set to 0. 269 updates, 137,728 rounds, stopped by the time limit, no crash.
+
+| Minutes | Boss wins vs current hunter | Hunter wins | Timeouts | Boss special share | Hunter dash share |
+|---|---|---|---|---|---|
+| 0 to 1 | 73% | 0% | 27% | 33% | 14.3% |
+| 1 to 5 | 54% to 90% | 0% | 10% to 46% | 76% to 87% | 15.6% to 16.9% |
+| 5 to 6 | 97% | 3% | 0% | 78% | 13.7% |
+| 6 to 15 | 65% to 73% | 27% to 35% | 0% | 77% to 80% | 10.0% to 11.0% |
+
+For comparison, league_test_dash2 (timer visible) had the hunter at 90% to 95% from minute 9. Memory: free RAM 13.2 GB at the lowest, commit 33.7 GB at most (Rogue exporting Shorts on the GPU at the same time), trainer 1.27 GB, all 10 instances 1.86 GB.
+
+In-game evals (200 fights each, seed 1, Sentis CPU, delay on and timer hidden unless noted). Each connecting hit does 10 (attack) or 20 (special), so the share of connecting hits that dealt damage lies between damage taken / (hits x 20) and damage taken / (hits x 10):
+
+| Boss | Hunter | Boss wins | Hunter wins | Timeouts | Mean fight (s) | Damage taken per fight | Connecting hits per fight | Hits that dealt damage |
+|---|---|---|---|---|---|---|---|---|
+| notimer | Scripted bot | 200 | 0 | 0 | 27.5 | 100.0 | 5.0 | all (no i-frames) |
+| notimer | notimer hunter | 139 | 61 | 0 | 27.0 | 90.2 | 10.0 | 45% to 90% |
+| notimer | notimer hunter, no delay | 200 | 0 | 0 | 15.5 | 100.0 | 5.1 | n/a |
+| v5 (shipped) | notimer hunter | 130 | 70 | 0 | 35.1 | 91.8 | 15.4 | 30% to 60% |
+| v8 | notimer hunter | 178 | 22 | 0 | 26.0 | 97.3 | 9.2 | 53% to 100% |
+| v8 | v8 hunter (trained with the timer), timer now hidden | 175 | 25 | 0 | 22.2 | 97.1 | 11.1 | 44% to 87% |
+
+For reference, the v8 hunter with the timer visible against the v8 boss: 194 hunter wins, 11.6 damage taken per fight, 7% of hits at most dealt damage.
+
+What this shows:
+- Hiding the timer removed the timed-dash exploit. The v8 hunter goes from 194 wins to 25 against the v8 boss once it cannot see the countdown, and the new hunter takes 90 damage per fight instead of 12.
+- The new hunter still wins 30% of fights against its own boss and 35% against v5 (the shipped boss), with a dash share of about 11%, so it fights rather than stalls (no timeouts).
+- The v8 boss, trained against the exploiting hunter, beats the new hunter 178/200, more than the new boss does (139). It is the stronger boss here, but it was trained against a hunter that no longer exists, so this needs a longer run before choosing.
+- Without the delay the new hunter loses 200/200, as before: its timing is learned against the delayed view.
+- 15 minutes only. A longer run would show where both sides settle.
+
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |
