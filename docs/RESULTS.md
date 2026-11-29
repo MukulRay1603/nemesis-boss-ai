@@ -133,6 +133,9 @@ Reading: the stall is gone (timeouts 0% from minute 6). The hunter learned to be
 
 Memory: lowest free RAM 13.1 GB, highest commit 31.1 GB, trainer 1.27 GB, instances 1.85 GB in total.
 
+
+> **Correction (2026-11-29).** In the in-game evals from here to the league_test_notimer section, rows labelled "v5 (shipped)" were run without `-bossModel`, so the build used its default `Assets/Models/BossAgent.onnx`, which was still the original **v3** policy (same file as `results/boss_v3/BossAgent.onnx`). Those rows are relabelled v3 below. The training runs did start from the real v5 (`--boss-init results/ppo_v5/agent.pt`). Real v5 in-game numbers are in the league_v9 section.
+
 ## Watching the league_test_fix hunter in the game (2026-11-27, build at 0b9986b). Data: `results/league_test_fix/eval/`
 Method: `EvalRunner -nemesisEval 200 -seed 1 -timeScale 100 -sentis cpu`, Windows player, one instance. The RL hunter runs in the game through `HunterBrain` (`-hunterBrain HunterAgent`), with the same observations, moves and decision rate as in training. "Boss hits" counts specials and attacks that reached the hunter, including ones the dash i-frames cancelled.
 
@@ -140,9 +143,9 @@ Method: `EvalRunner -nemesisEval 200 -seed 1 -timeScale 100 -sentis cpu`, Window
 |---|---|---|---|---|---|---|---|---|---|---|
 | league_test_fix | scripted bot | 200 | 200 | 0 | 0 | 22.6 | 0.0 | 2,239 | 1,000 | 81% |
 | league_test_fix | RL hunter | 200 | 0 | 200 | 0 | 33.0 | 94.4 | 3,042 | 2,817 | 100% of attacks |
-| v5 (shipped) | RL hunter | 200 | 0 | 200 | 0 | 33.9 | 81.5 | 3,834 | 3,343 | 0% (all basic attacks) |
+| v3 (build default; labelled v5 until 2026-11-29) | RL hunter | 200 | 0 | 200 | 0 | 33.9 | 81.5 | 3,834 | 3,343 | 0% (all basic attacks) |
 
-What the hunter does: about 19% attacks, 13 to 15% dashes, almost all of them dash-left (action 11). Against the league boss, 2,817 specials reached it, 20 damage each, yet it lost only 5.6 HP per fight on average, so about 98% of them landed inside the dash's 0.2 s of invulnerability. Against v5 it lost 18.5 HP per fight from 3,343 basic attacks of 10 damage (about 89% cancelled).
+What the hunter does: about 19% attacks, 13 to 15% dashes, almost all of them dash-left (action 11). Against the league boss, 2,817 specials reached it, 20 damage each, yet it lost only 5.6 HP per fight on average, so about 98% of them landed inside the dash's 0.2 s of invulnerability. Against v3 (labelled v5 at the time) it lost 18.5 HP per fight from 3,343 basic attacks of 10 damage (about 89% cancelled).
 
 Why it can do this: the hunter observes the exact time left in the boss's telegraph (0.45 s) and decides every 0.2 s, so it can dash on the last decision before the hit. The boss does not observe whether the hunter's dash is ready (0.8 s cooldown), so it cannot learn to bait the dash and strike after it. This uses a real game mechanic, not a bug, but with timing a human does not have. Not yet watched on video: recording needs the GPU, which another job held.
 
@@ -151,7 +154,7 @@ Same hunter with the reaction delay (2026-11-27, build at 82f3cbc, `-hunterLag 8
 | Boss | Hunter | Fights | Boss wins | Hunter wins | Timeouts | Mean fight (s) | Boss HP left | Boss swings | Boss hits |
 |---|---|---|---|---|---|---|---|---|---|
 | league_test_fix | RL hunter, delay | 200 | 200 | 0 | 0 | 11.7 | 223.0 | 1,242 | 1,038 |
-| v5 (shipped) | RL hunter, delay | 200 | 200 | 0 | 0 | 22.6 | 122.6 | 2,444 | 2,103 |
+| v3 (build default; labelled v5 until 2026-11-29) | RL hunter, delay | 200 | 200 | 0 | 0 | 22.6 | 122.6 | 2,444 | 2,103 |
 
 With the delay, 1,038 specials hit for 20 each over 200 fights, about 104 damage per fight, so nearly every one that reached it landed (it has 100 HP). Its dash share barely changed (16.7% vs 13.3%). The 400-0 record came from the exact telegraph timer.
 
@@ -195,12 +198,12 @@ In-game evals of the exported models (Windows build, 200 fights each, seed 1, Se
 | league_test_dash2 | league_test_dash2 hunter, delay | 200 | 20 | 180 | 0 | 33.0 | 2,531 | 2,213 | 7.8% |
 | league_test_dash2 | league_test_dash2 hunter, no delay | 200 | 199 | 1 | 0 | 13.0 | 1,336 | 1,044 | 10.8% |
 | league_test_dash2 | league_test_fix hunter (old), delay | 200 | 200 | 0 | 0 | 12.4 | 1,338 | 1,063 | 16.3% |
-| v5 (shipped) | league_test_dash2 hunter, delay | 200 | 100 | 100 | 0 | 32.2 | 3,584 | 3,141 | 11.3% |
+| v3 (build default; labelled v5 until 2026-11-29) | league_test_dash2 hunter, delay | 200 | 100 | 100 | 0 | 32.2 | 3,584 | 3,141 | 11.3% |
 
 What this shows:
 - Correction (2026-11-28): an earlier version of this line said the boss "landed 87% of its swings" and that the hunter does not win by dodging. That was wrong. `boss_hits` counts every hit that connects, including those that dash i-frames cancel (`PlayerController.TakeDamage` returns early while invulnerable), so it is not damage. Damage actually taken was 48.0 HP per fight over 11.1 connecting hits, and each hit is at least 10, so at most 43% of them dealt damage: the hunter cancelled at least 57% with dash i-frames, even with the delay.
 - With the delay turned off, the same hunter loses 199 of 200. It learned its timing against the delayed view, so the delay is now part of how it plays, not a handicap it gets around.
-- Against the shipped v5 boss it wins half its fights. v5 answered it almost only with plain attacks (3,578 of 3,621 actions), the new boss mostly with specials and dodges.
+- Against the default boss in the build (v3, labelled v5 at the time) it wins half its fights. v3 answered it almost only with plain attacks (3,578 of 3,621 actions), the new boss mostly with specials and dodges.
 - 15 minutes is short. The hunter led for the last 6 minutes, so a longer run is needed to see whether the boss answers back.
 
 ## 3 hour league run with both fair-dodge fixes, league_v8 (2026-11-28, 05:52 to 08:52, 10 instances, Ray: "Run 3 hours ok", slot from Tinker). Data: `results/league_v8/`
@@ -226,12 +229,12 @@ In-game evals (200 fights each, seed 1, Sentis CPU, delay on unless noted). "Dam
 | v8 | v8 hunter, no delay | 200 | 0 | 0 | 15.4 | 100.0 | 7.3 | n/a |
 | v8 | league_test_dash2 hunter | 93 | 107 | 0 | 28.6 | 79.3 | 12.9 | 61% |
 | league_test_dash2 | v8 hunter | 20 | 180 | 0 | 30.3 | 39.5 | 11.9 | 33% |
-| v5 (shipped) | v8 hunter | 1 | 199 | 0 | 32.8 | 9.6 | 17.2 | 6% |
+| v3 (build default; labelled v5 until 2026-11-29) | v8 hunter | 1 | 199 | 0 | 32.8 | 9.6 | 17.2 | 6% |
 | league_test_dash2 | league_test_dash2 hunter | 20 | 180 | 0 | 33.0 | 48.0 | 11.1 | 43% |
-| v5 (shipped) | league_test_dash2 hunter | 100 | 100 | 0 | 32.2 | 88.4 | 15.7 | 56% |
+| v3 (build default; labelled v5 until 2026-11-29) | league_test_dash2 hunter | 100 | 100 | 0 | 32.2 | 88.4 | 15.7 | 56% |
 
 What this shows:
-- The dodge exploit is back, with the delay on. The v8 hunter cancels at least 93% of the boss's connecting hits with dash i-frames (7% at most deal damage) and beats every boss: v8 194/200, v5 199/200. Its dash share is only about 10%, so the dashes are timed, not spammed.
+- The dodge exploit is back, with the delay on. The v8 hunter cancels at least 93% of the boss's connecting hits with dash i-frames (7% at most deal damage) and beats every boss: v8 194/200, v3 (labelled v5 at the time) 199/200. Its dash share is only about 10%, so the dashes are timed, not spammed.
 - The delay did not stop it, it only shifted the timing. With the delay off the same hunter loses 200/200. A random 0.16 to 0.30 s lag still leaves the telegraph timer (input 12, state time left) exact to within 0.14 s, and the i-frames last 0.2 s, so a fixed dash timing works for every lag in the range.
 - The boss did improve: against the league_test_dash2 hunter it wins 93/200, where the league_test_dash2 boss won 20/200. It still beats the scripted bot 200/200.
 - The boss gets dash ready and invulnerable as inputs, but has no move that beats a timed dash (a delayed or feinted swing), so seeing the dash does not help it.
@@ -255,7 +258,7 @@ In-game evals (200 fights each, seed 1, Sentis CPU, delay on and timer hidden un
 | notimer | Scripted bot | 200 | 0 | 0 | 27.5 | 100.0 | 5.0 | all (no i-frames) |
 | notimer | notimer hunter | 139 | 61 | 0 | 27.0 | 90.2 | 10.0 | 45% to 90% |
 | notimer | notimer hunter, no delay | 200 | 0 | 0 | 15.5 | 100.0 | 5.1 | n/a |
-| v5 (shipped) | notimer hunter | 130 | 70 | 0 | 35.1 | 91.8 | 15.4 | 30% to 60% |
+| v3 (build default; labelled v5 until 2026-11-29) | notimer hunter | 130 | 70 | 0 | 35.1 | 91.8 | 15.4 | 30% to 60% |
 | v8 | notimer hunter | 178 | 22 | 0 | 26.0 | 97.3 | 9.2 | 53% to 100% |
 | v8 | v8 hunter (trained with the timer), timer now hidden | 175 | 25 | 0 | 22.2 | 97.1 | 11.1 | 44% to 87% |
 
@@ -267,6 +270,50 @@ What this shows:
 - The v8 boss, trained against the exploiting hunter, beats the new hunter 178/200, more than the new boss does (139). It is the stronger boss here, but it was trained against a hunter that no longer exists, so this needs a longer run before choosing.
 - Without the delay the new hunter loses 200/200, as before: its timing is learned against the delayed view.
 - 15 minutes only. A longer run would show where both sides settle.
+
+## 3 hour league run with the timer hidden, league_v9 (2026-11-29, 04:03 to 07:03, 10 instances, Ray: "3 hour run is okay", slot from Tinker). Data: `results/league_v9/`
+Same setup as league_test_notimer (from v5, 0.16 to 0.30 s delay, boss with 20 inputs, hunter's input 12 hidden): 3,556 updates, 1,820,672 rounds, stopped by the time limit. No crash, all 10 instances stayed up, no guard events.
+
+| Minutes | Boss wins vs current hunter | Hunter wins | Timeouts | Boss special share | Hunter dash share |
+|---|---|---|---|---|---|
+| 0 to 30 | 56% | 38% | 6% | 76% | 11.3% |
+| 30 to 60 | 37% | 63% | 0% | 75% | 9.7% |
+| 60 to 90 | 61% | 39% | 0% | 73% | 9.9% |
+| 90 to 120 | 61% | 39% | 0% | 73% | 10.0% |
+| 120 to 150 | 43% | 57% | 0% | 73% | 9.8% |
+| 150 to 180 | 35% | 65% | 0% | 74% | 9.8% |
+
+The lead changed hands twice (the hunter pulled ahead around minute 22, the boss answered by minute 45, the hunter again from minute 120). Boss vs scripted bot: 100% in every update that had bot fights. Memory: free RAM 16.4 GB at the lowest, commit 28.7 GB at most, trainer 1.27 GB, all 10 instances 1.86 GB.
+
+In-game cross-evals (Windows build, 200 fights each, seed 1, Sentis CPU, delay on, timer hidden). "v3" is the build's old default model; "v5" is the real v5 (`results/ppo_v5/BossAgent.onnx`, loaded with `-bossModel BossAgent_v5`). Hits that dealt damage: between damage taken / (hits x 20) and damage taken / (hits x 10).
+
+| Boss | Opponent | Boss wins | Hunter wins | Timeouts | Mean fight (s) | Damage taken per fight | Connecting hits per fight | Hits that dealt damage | Boss special share |
+|---|---|---|---|---|---|---|---|---|---|
+| v3 | hard bot | 163 | 0 | 37 | 78.2 | 94.5 | 9.1 | 52% to 100% | 1% |
+| v5 | hard bot | 200 | 0 | 0 | 27.8 | 100.0 | 5.0 | all | 93% |
+| v8 | hard bot | 200 | 0 | 0 | 31.8 | 100.0 | 5.0 | all | 73% |
+| notimer | hard bot | 200 | 0 | 0 | 26.6 | 100.0 | 5.0 | all | 98% |
+| v9 | hard bot | 200 | 0 | 0 | 26.4 | 100.0 | 5.0 | all | 97% |
+| v3 | notimer hunter | 130 | 70 | 0 | 35.1 | 91.8 | 15.4 | 30% to 60% | 0% |
+| v5 | notimer hunter | 72 | 128 | 0 | 34.5 | 60.5 | 13.4 | 23% to 45% | 67% |
+| v8 | notimer hunter | 178 | 22 | 0 | 26.0 | 97.3 | 9.2 | 53% to 100% | 47% |
+| notimer | notimer hunter | 139 | 61 | 0 | 27.0 | 90.2 | 10.0 | 45% to 90% | 74% |
+| v9 | notimer hunter | 193 | 7 | 0 | 23.3 | 99.2 | 8.9 | 56% to 100% | 77% |
+| v3 | v9 hunter | 37 | 163 | 0 | 33.2 | 68.5 | 15.9 | 22% to 43% | 0% |
+| v5 | v9 hunter | 19 | 181 | 0 | 32.3 | 30.4 | 13.5 | 11% to 23% | 75% |
+| v8 | v9 hunter | 71 | 129 | 0 | 31.6 | 78.3 | 14.1 | 28% to 56% | 53% |
+| notimer | v9 hunter | 3 | 197 | 0 | 33.2 | 22.6 | 14.0 | 8% to 16% | 76% |
+| v9 | v9 hunter | 60 | 140 | 0 | 32.3 | 82.0 | 14.1 | 29% to 58% | 71% |
+| v9 | scripted bot | 200 | 0 | 0 | 26.9 | 100.0 | 5.0 | all | 97% |
+| v9 | v9 hunter, no delay | 200 | 0 | 0 | 12.9 | 100.0 | 5.0 | all | 100% |
+| v9 | v8 hunter (trained with the timer) | 192 | 8 | 0 | 19.2 | 99.3 | 8.7 | 57% to 100% | 72% |
+
+What this shows:
+- The v9 hunter is the strongest learned hunter: it beats every boss. Against the bosses that hold it best (v8, v9) it still takes 78 to 82 damage per fight and wins with about 20 HP left, so the fights are close. Without the timer it dodges by reacting to the wind-up it sees, 0.16 to 0.30 s late, and cancels roughly half of the connecting hits; with the timer (league_v8) it cancelled over 93%.
+- It dodges far better against bosses that open with specials from a distance (notimer, v5: 8% to 23% of hits dealt damage) than against v8, whose mix has more plain attacks (47% to 53% specials).
+- The v8 and v9 bosses are about equally strong against the two learned hunters: v8 wins 71 + 178 of 400 (62%), v9 60 + 193 (63%). v8 uses its special for about half its actions against hunters and 73% against bots; v9 for 71% to 97%.
+- The v9 hunter still needs the delay it was trained with: with it off, it loses 200 of 200.
+- `v9hunter_vs_shipped` (the build's new default boss, v8, against the default hunter, v9) gives the same 200 results as `v9hunter_vs_v8boss`, as expected from the seeded runs.
 
 ## Training throughput (custom PPO over TCP, CPU)
 
