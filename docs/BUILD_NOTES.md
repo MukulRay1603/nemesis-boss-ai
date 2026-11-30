@@ -170,3 +170,4 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - Clip: two seeded fights recorded offscreen, Ultra, 1080p60, v8 boss vs v9 hunter: seed 13 (boss wins with 10 HP left) and seed 8 (hunter wins with 10 HP left). Each matches its headless run.
 - Still in Resources and in every build: the eval-only models (dash2, nt, v5, v8, v9 pairs, BossAgent_league). Move them out before a web release; the shipped pair is `Models/BossAgent.onnx` and `Resources/HunterAgent.onnx`.
 - WebGL build not rebuilt yet (hosting D-017 still Ray's call).
+- Windowed check (2026-11-30, gpu.lock held about 1 minute): the Windows build started in a 1280x720 window with no flags loads the RL hunter ("[Hunter] RL hunter 'HunterAgent' controls the player, reaction lag 8-15 steps") and logs no exceptions in 45 s. The Watch button itself was not clicked; the hunter control path in a window is what was checked.
