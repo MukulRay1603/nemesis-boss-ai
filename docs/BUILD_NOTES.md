@@ -171,3 +171,12 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - Still in Resources and in every build: the eval-only models (dash2, nt, v5, v8, v9 pairs, BossAgent_league). Move them out before a web release; the shipped pair is `Models/BossAgent.onnx` and `Resources/HunterAgent.onnx`.
 - WebGL build not rebuilt yet (hosting D-017 still Ray's call).
 - Windowed check (2026-11-30, gpu.lock held about 1 minute): the Windows build started in a 1280x720 window with no flags loads the RL hunter ("[Hunter] RL hunter 'HunterAgent' controls the player, reaction lag 8-15 steps") and logs no exceptions in 45 s. The Watch button itself was not clicked; the hunter control path in a window is what was checked.
+
+## 2026-12-01: web build for the portfolio (D-017)
+
+- Ray chose to host the WebGL build on his portfolio site, unlisted (D-017). The page has `noindex, nofollow`; nothing in the repo links to the hosted copy. Anyone with the exact URL can still open it.
+- `NemesisBuild.BuildWebGL` moves the 10 eval-only models (Resources/*_*.onnx) to `Assets/EvalModelsHeld` for the build and puts them back afterwards. The Windows build keeps them for the evals.
+- The page (`Assets/WebGLTemplates/Nemesis/index.html`) has 3.0 copy: the RL hunter in Watch, 20 boss inputs, the league, and the 3.0 results table from RESULTS.md. The 2.x scripted-bot table is kept.
+- Build: 2 min 21 s, 0 errors, 14 MB.
+- Browser test (local server, browser pane, gpu.lock held): loads, the start screen shows "AI vs AI hunter", ESC starts Watch, the RL hunter and the boss trade hits, the boss uses its special, and the console shows no errors. One click on the Watch button did not register (ESC did); worth a check by hand.
+- Not done: upload to the portfolio host (HAWK), and an optional `frame-ancestors` header there.
