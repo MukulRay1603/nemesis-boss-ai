@@ -63,11 +63,45 @@ public static class NemesisBuild
             target = BuildTarget.WebGL,
             options = BuildOptions.None,
         };
-        BuildReport report = BuildPipeline.BuildPlayer(opts);
+        BuildReport report;
+        var held = HoldEvalModels();   // the web game only needs Models/BossAgent and Resources/HunterAgent
+        try { report = BuildPipeline.BuildPlayer(opts); }
+        finally { RestoreEvalModels(held); }
         Debug.Log($"[NemesisBuild] WebGL {report.summary.result} in {report.summary.totalTime}, " +
                   $"{report.summary.totalErrors} errors, {report.summary.totalSize / (1024 * 1024)} MB");
         if (report.summary.result != BuildResult.Succeeded)
             EditorApplication.Exit(1);
+    }
+
+    const string EvalHold = "Assets/EvalModelsHeld";
+
+    /// Moves the eval-only models (Resources/BossAgent_*, Resources/HunterAgent_*) out of Resources
+    /// for the length of a build, so they are not shipped. The Windows build keeps them for the evals.
+    static System.Collections.Generic.List<string> HoldEvalModels()
+    {
+        var moved = new System.Collections.Generic.List<string>();
+        if (!AssetDatabase.IsValidFolder(EvalHold)) AssetDatabase.CreateFolder("Assets", "EvalModelsHeld");
+        foreach (var path in System.IO.Directory.GetFiles("Assets/Resources", "*.onnx"))
+        {
+            string file = System.IO.Path.GetFileName(path);
+            if (!file.Contains("_")) continue;   // HunterAgent.onnx stays
+            string err = AssetDatabase.MoveAsset("Assets/Resources/" + file, EvalHold + "/" + file);
+            if (!string.IsNullOrEmpty(err)) throw new System.Exception("[NemesisBuild] " + err);
+            moved.Add(file);
+        }
+        Debug.Log($"[NemesisBuild] held {moved.Count} eval models out of Resources");
+        return moved;
+    }
+
+    static void RestoreEvalModels(System.Collections.Generic.List<string> moved)
+    {
+        foreach (var file in moved)
+        {
+            string err = AssetDatabase.MoveAsset(EvalHold + "/" + file, "Assets/Resources/" + file);
+            if (!string.IsNullOrEmpty(err)) Debug.LogError("[NemesisBuild] restore " + file + ": " + err);
+        }
+        if (moved.Count > 0 && System.IO.Directory.GetFiles(EvalHold).Length == 0) AssetDatabase.DeleteAsset(EvalHold);
+        Debug.Log($"[NemesisBuild] restored {moved.Count} eval models");
     }
 
     public static void BuildWindows()

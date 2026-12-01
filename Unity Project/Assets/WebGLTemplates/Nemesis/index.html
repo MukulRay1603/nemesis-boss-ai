@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes">
   <title>Nemesis | A boss driven by a PPO policy</title>
-  <meta name="description" content="A Unity boss fight where every boss move is chosen by a PPO policy running live through Unity Sentis. Watch it fight a scripted bot, or fight it yourself.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="A Unity boss fight where every boss move is chosen by a PPO policy running live through Unity Sentis. Watch it fight a co-trained RL hunter, or fight it yourself.">
   <style>
     :root {
       --bg: #0b0d12; --bg2: #10131a; --card: rgba(255,255,255,0.04); --edge: rgba(255,255,255,0.08);
@@ -117,11 +118,11 @@
   <main>
     <section id="play">
       <h2>TWO WAYS TO SEE IT</h2>
-      <p class="lead">Every move the boss makes is picked by a small neural network, live, inside the game. Watch it fight a scripted opponent, or step in and fight it yourself.</p>
+      <p class="lead">Every move the boss makes is picked by a small neural network, live, inside the game. It was trained in a self-play league against a second network that plays the hunter. Watch the two fight, or step in and fight the boss yourself.</p>
       <div class="grid two">
         <div class="card">
           <h3>Watch</h3>
-          <p>The AI boss fights a scripted hunter bot. This is the setup used for every measured result below, so what you see is what was evaluated.</p>
+          <p>The AI boss fights the RL hunter it was trained against. The hunter has your moves (move, attack, dash) and sees the fight about 0.16 to 0.30 s late, like a person would. Fights are close: each side wins some.</p>
           <div class="keys desktop-only"><span class="key">ESC</span><span class="key">settings</span><span class="key">TAB</span><span class="key">AI card</span><span class="key">C</span><span class="key">camera</span></div>
         </div>
         <div class="card">
@@ -136,10 +137,10 @@
     <section id="how">
       <h2>HOW THE AI WORKS</h2>
       <div class="grid four">
-        <div class="card step"><div class="n">01  OBSERVE</div><h3>14 numbers</h3>
-          <p>Health of both fighters, positions, distance, phase, stamina, the opponent's velocity, its own last move and the fight clock.</p></div>
+        <div class="card step"><div class="n">01  OBSERVE</div><h3>20 numbers</h3>
+          <p>Health of both fighters, positions, distance, phase, stamina, the opponent's velocity and play style, whether the opponent can dash or is invulnerable, its own last move and the fight clock.</p></div>
         <div class="card step"><div class="n">02  DECIDE</div><h3>PPO policy</h3>
-          <p>A two-layer network trained with PPO, exported to ONNX and run in Unity Sentis. It outputs a probability for each move and samples one.</p></div>
+          <p>A two-layer network trained with PPO in a self-play league against an RL hunter, exported to ONNX and run in Unity Sentis. It outputs a probability for each move and samples one.</p></div>
         <div class="card step"><div class="n">03  ACT</div><h3>State machine</h3>
           <p>The chosen move plays out through fixed, readable states: telegraph, attack, recovery or dodge. The policy picks what; the state machine controls how.</p></div>
         <div class="card step"><div class="n">04  ESCALATE</div><h3>Three phases</h3>
@@ -159,7 +160,23 @@
 
     <section id="results">
       <h2>MEASURED RESULTS</h2>
-      <p>Measured in the game build, headless, against the scripted bot. 600 fights per row (3 seeds x 200), fights capped at 90 s. Same seed gives byte-identical results.</p>
+      <p>Measured in the game build, headless, fights capped at 90 s. Same seed gives byte-identical results.</p>
+      <h3>Against learned hunters (3.0)</h3>
+      <p class="note">Boss wins out of 200 fights. Both hunters play with the reaction delay.</p>
+      <div class="card" style="padding:8px 10px">
+        <table>
+          <thead><tr><th>BOSS</th><th>VS HARD BOT</th><th>VS EARLIER HUNTER</th><th>VS STRONGEST HUNTER</th></tr></thead>
+          <tbody>
+            <tr class="hl"><td>League v8 (shipped)</td><td class="num">200</td><td class="num">178</td><td class="num">71</td></tr>
+            <tr><td>League v9</td><td class="num">200</td><td class="num">193</td><td class="num">60</td></tr>
+            <tr><td>v5, trained against scripted bots</td><td class="num">200</td><td class="num">72</td><td class="num">19</td></tr>
+            <tr><td>Original policy (v3)</td><td class="num">163</td><td class="num">130</td><td class="num">37</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">v8 and v9 are about equally strong. v8 ships because it mixes its moves more: it uses its special attack about half the time against hunters, where v9 uses it 71% to 77% of the time. Against the strongest hunter, v8 loses most fights but the hunter ends with about 20 of 100 HP on average.</p>
+      <h3 style="margin-top:22px">Against the scripted bot (2.x)</h3>
+      <p class="note">600 fights per row (3 seeds x 200).</p>
       <div class="card" style="padding:8px 10px">
         <table>
           <thead><tr><th>BOSS</th><th>WIN RATE VS DEFAULT BOT</th><th>WIN RATE VS HARD BOT</th></tr></thead>
@@ -175,8 +192,8 @@
           </tbody>
         </table>
       </div>
-      <p class="note">The shipped policy is no better than always attacking. It was trained in an earlier version of the game, with a different pace and no state machine. A policy retrained inside this exact game is being evaluated against the same baselines.</p>
-      <p class="note desktop-only">Policy inference: 0.35 ms median per decision on a desktop CPU (Sentis CPU backend, i9-10900K). The boss decides about once every 1.5 to 2 seconds.</p>
+      <p class="note">The original policy was trained in an earlier version of the game and was no better than always attacking. Retrained inside this game (v4, v5), it beats both bots every time, but the learned hunters show those bots were too easy to measure it against.</p>
+      <p class="note desktop-only">Policy inference: 0.35 ms median per decision on a desktop CPU (Sentis CPU backend, i9-10900K, measured with the v3 model). The boss decides about once every 1.5 to 2 seconds.</p>
     </section>
   </main>
 
