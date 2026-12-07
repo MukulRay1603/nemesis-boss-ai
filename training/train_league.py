@@ -146,7 +146,9 @@ def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir,
                 "-seed", str(seed * 1000 + i), "-timeScale", str(time_scale), "-obs", str(boss_obs),
                 "-hunter", "1", "-hunterEvery", str(hunter_every), "-hunterLag", str(hunter_lag), "-hunterTimer", str(hunter_timer),
                 "-logFile", os.path.join(log_dir, f"unity_{i}.log")]
-        procs.append(subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        # BelowNormal so the desktop and other jobs stay responsive (PC rule, 2026-12-07)
+        flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        procs.append(subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags))
     # A crash in the trainer must not leave instances running (league_test_dash left 10 behind).
     atexit.register(lambda: [p.kill() for p in procs if p.poll() is None])
     for s in servers:
@@ -400,6 +402,9 @@ def main():
     torch.manual_seed(a.seed)
     np.random.seed(a.seed)
     torch.set_num_threads(2)
+    if os.name == "nt":   # the trainer itself at BelowNormal too
+        import ctypes
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
 
     boss = Agent(a.obs, BOSS_ACT)
     if a.boss_init:
