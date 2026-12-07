@@ -180,3 +180,12 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - Build: 2 min 21 s, 0 errors, 14 MB.
 - Browser test (local server, browser pane, gpu.lock held): loads, the start screen shows "AI vs AI hunter", ESC starts Watch, the RL hunter and the boss trade hits, the boss uses its special, and the console shows no errors. One click on the Watch button did not register (ESC did); worth a check by hand.
 - Staged by HAWK on the portfolio repo (branch `nemesis-web`, not live; going live needs Ray's OK). Only link: "Play in browser" on the portfolio's Nemesis card; not in the sitemap. GitHub Pages cannot set headers, so no `frame-ancestors`. HAWK's test on a static server with no Content-Encoding header: loads in about 2 s through the gzip fallback, and a real mouse click on WATCH starts the fight, so the missed click above was the test tool, not the game.
+
+## 2026-12-07: 3.1 special-attack nerf (D-019) and league_v10
+
+- Found while reading the code: a special that missed cost no stamina (it was charged only on a hit), and in phase 3 the stamina check was skipped, so the boss could use it every cycle.
+- New rule (`BossAgent.SpecialCost`, default 30): stamina is spent when the special's wind-up starts, hit or miss, and the mask needs 30 stamina in every phase. Damage stays 20. Regen stays 4 per second. `-specialCost N` changes the cost; `-legacySpecial 1` restores the old rule.
+- Check: with `-legacySpecial 1`, v8 against the v9 hunter gives 71/200 again, matching the 3.0 table.
+- v8 under the new rule, before retraining (`results/special31/eval_pre/`): 10/200 against the v9 hunter, and 36/200 against the hard bot with 164 timeouts. It idles whenever the special is not affordable, so a retrain is needed.
+- `train_league.py --hunter-init` starts the hunter from a league `hunter.pt`.
+- league_v10: 10 envs, 3 h, boss from `results/league_v8/boss.pt`, hunter from `results/league_v9/hunter.pt`, easy-boss share fixed at 5% (both start trained). CPU only; Tinker and SPARK told; check_load GO.
