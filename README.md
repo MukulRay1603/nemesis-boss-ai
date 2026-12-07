@@ -28,15 +28,16 @@ All numbers below were measured in the real Unity build (not a re-implementation
 
 ### 3.1: special attack costs stamina, hit or miss
 
-Before 3.1, a special attack that missed cost nothing (stamina was charged only on a hit), and in phase 3 the stamina check was skipped, so the boss could use it every cycle. In 3.1 the special costs 30 stamina when its wind-up starts, in every phase; damage is unchanged. The v8 boss and v9 hunter were then trained together for another 3 hours under the new rule (league_v10). 200 fights per cell, seed 1. Data: [`results/special31/`](results/special31/).
+Before 3.1, a special attack that missed cost nothing (stamina was charged only on a hit), and in phase 3 the stamina check was skipped, so the boss could use it every cycle. In 3.1 the special costs 30 stamina when its wind-up starts, in every phase; damage is unchanged. The v8 boss and v9 hunter were then trained together for another 3 hours under the new rule (league_v10). Learned-hunter cells are 600 fights (seeds 1 to 3), the rest 200; each boss plays under its own rule. Data: [`results/review31/`](results/review31/); the full comparison, including what could not be tested, is in [docs/REVIEW_3_1.md](docs/REVIEW_3_1.md).
 
-| Boss | vs hard bot | vs default bot | vs notimer hunter | vs v9 hunter | vs v10 hunter | Special share vs hunters |
-|---|---|---|---|---|---|---|
-| League v10 (shipped) | 200/200 | 200/200 | 182/200 | 95/200 | 80/200 | 18% to 23% |
-| League v8, new rule, not retrained | 36/200, 164 timeouts | 200/200 | 43/200 | 10/200 | 5/200 | 12% to 13% |
-| League v8, old rule (3.0) | 200/200 | not run | 178/200 | 71/200 | not run | 53% |
+| Boss | vs hard bot | vs notimer hunter | vs v9 hunter | vs v10 hunter | vs a hunter trained 30 min against it | vs slowed hunters (0.30 to 0.50 s) | Special share vs hunters |
+|---|---|---|---|---|---|---|---|
+| League v10, new rule (shipped) | 100% | 92% | 48% | 34% | 26% | 71% to 77% | 18% to 22% |
+| League v8, old rule (3.0) | 100% | 86% | 35% | 33% | 18% | 98% to 100% | 46% to 55% |
+| League v8, new rule, not retrained | 18%, 164 of 200 timeouts | 22% | 5% | 3% | not run | not run | 12% to 13% |
+| Same body, always attack | not run | not run | 16% | 2% | not run | not run | 0% |
 
-Boss wins out of 200. Under the new rule the old v8 boss idles about 80% of the time while it waits for stamina, and loses most fights. After retraining, v10 never idles: it fills the gaps with normal attacks (77% to 82% of its actions against hunters) and uses the special for about a fifth. It beats the v9 hunter in 95 of 200 fights (v8 under the old rule: 71). The v10 hunter, trained alongside it, wins 120 of 200 against it and finishes with about 15 of 100 HP left on average, so the fights in Watch mode stay close. Neither boss uses the dodge action.
+Boss win rates. Under the new rule the old v8 boss idles about 80% of the time while it waits for stamina, and loses most fights. After retraining, v10 is stronger than the 3.0 boss against the v9 and notimer hunters, level against the v10 hunter, and harder to exploit. It is also easier to beat for a hunter that reacts late: slowed to 0.30 to 0.50 s, the hunters win 23% to 29% of fights against v10 and almost none against the 3.0 boss. It is not more varied: v10 never idles and uses two moves, normal attacks (78% to 82%) and the special (18% to 22%), where the 3.0 boss also idled. Neither boss uses the dodge action. In Watch mode the v10 hunter wins 66% against the v10 boss, the same balance as 3.0 (65%).
 
 ### 3.0: bosses against learned hunters
 

@@ -134,7 +134,7 @@ class Conn:
         self.s.sendall(struct.pack("<i", int(a)))
 
 
-def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir, hunter_lag="8-15", hunter_timer=0):
+def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir, hunter_lag="8-15", hunter_timer=0, game_args=()):
     procs, conns, servers = [], [], []
     for i in range(n):
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -145,7 +145,7 @@ def launch(n, exe, base_port, seed, time_scale, boss_obs, hunter_every, log_dir,
         args = [exe, "-batchmode", "-nographics", "-nemesisTrain", str(base_port + i),
                 "-seed", str(seed * 1000 + i), "-timeScale", str(time_scale), "-obs", str(boss_obs),
                 "-hunter", "1", "-hunterEvery", str(hunter_every), "-hunterLag", str(hunter_lag), "-hunterTimer", str(hunter_timer),
-                "-logFile", os.path.join(log_dir, f"unity_{i}.log")]
+                "-logFile", os.path.join(log_dir, f"unity_{i}.log")] + list(game_args)
         # BelowNormal so the desktop and other jobs stay responsive (PC rule, 2026-12-07)
         flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
         procs.append(subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags))
@@ -369,6 +369,8 @@ def main():
     ap.add_argument("--hunter-every", type=int, default=10, help="physics steps per hunter decision (10 = 0.2 s)")
     ap.add_argument("--boss-init", default=None, help="start the boss from a train_ppo.py agent.pt (same --obs)")
     ap.add_argument("--hunter-init", default=None, help="start the hunter from a league hunter.pt")
+    ap.add_argument("--freeze-boss", action="store_true", help="never update the boss (exploitability test)")
+    ap.add_argument("--game-args", default="", help="extra game arguments, e.g. \"-legacySpecial 1\"")
     ap.add_argument("--snapshot-every", type=int, default=10, help="updates")
     ap.add_argument("--pool-size", type=int, default=8)
     ap.add_argument("--p-scripted", type=float, default=0.15)
@@ -421,7 +423,7 @@ def main():
     hunter_prev = [None] * a.envs   # (own HP frac, boss HP frac) at the hunter's last decision, per env
 
     procs, conns = launch(a.envs, a.exe, a.port, a.seed, a.time_scale, a.obs, a.hunter_every,
-                          os.path.join(out, "unity_logs"), a.hunter_lag, a.hunter_timer)
+                          os.path.join(out, "unity_logs"), a.hunter_lag, a.hunter_timer, a.game_args.split())
     n = a.envs
     bs, hs = Streams(n), Streams(n)
     # Per env: who controls each side this fight. None = the learning policy.
@@ -592,7 +594,8 @@ def main():
                     g["lr"] = a.lr * max(frac, 0.1)
             bd = bs.batch(a.gamma, a.lam)
             hd = hs.batch(a.hunter_gamma, a.lam)
-            b_res = ppo_update(boss, boss_opt, bd, a, a.boss_epochs, a.boss_minibatch) if bd is not None else (0, 0, 0, 0, 0)
+            # --freeze-boss: exploitability test, only the hunter learns against a fixed boss
+            b_res = ppo_update(boss, boss_opt, bd, a, a.boss_epochs, a.boss_minibatch) if bd is not None and not a.freeze_boss else (0, 0, 0, 0, 0)
             h_res = ppo_update(hunter, hunter_opt, hd, a) if hd is not None else (0, 0, 0, 0, 0)
 
             if upd % a.snapshot_every == 0:

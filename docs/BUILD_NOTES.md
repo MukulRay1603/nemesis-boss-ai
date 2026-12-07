@@ -193,3 +193,10 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - league_v10 ended at the 3 h limit: 3,180 updates, 1.63 million rounds, no crash. The boss's win rate against the current hunter went from about 8% to about 30%.
 - Evals (`results/special31/eval_v10/`, numbers in RESULTS.md): v10 boss 95/200 against the v9 hunter, 182/200 against the notimer hunter, 80/200 against the v10 hunter, 200/200 against both bots, 0 timeouts. It never idles and uses the special for about a fifth of its actions.
 - Shipped (D-025): `Assets/Models/BossAgent.onnx` = league_v10 boss; `Assets/Resources/HunterAgent.onnx` = league_v10 hunter. Eval copies `BossAgent_v10` and `HunterAgent_v10` added to Resources. Windows and WebGL rebuilt.
+
+## 2026-12-07: 3.1 review (Ray, via FALERI: "grill itself till it breaks")
+
+- `train_league.py`: `--freeze-boss` (only the hunter learns; exploitability test) and `--game-args` (extra game arguments for every instance, e.g. `"-legacySpecial 1"`).
+- Eval grid `results/review31/` (36 runs, 200 fights each, at most 2 instances at a time, BelowNormal): v8 under the old rule and v10 under the new rule against the v9, v10 and notimer hunters on seeds 1 to 3, both bots, "always attack" and "random" baselines, hunters slowed with `-hunterLag 15-25`, and the two exploit hunters.
+- Exploit runs `exploit_v8old` and `exploit_v10`: 30 min each, 10 instances, boss frozen, hunter from the notimer hunter, no scripted or easy-boss fights. Their hunters are in Resources as `HunterAgent_xv8` and `HunterAgent_xv10`.
+- Findings and verdict: `docs/REVIEW_3_1.md`. The 3.1 docs and web page now use the pooled numbers and drop the variety claim. Nothing pushed until Ray answers.

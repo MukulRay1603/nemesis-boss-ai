@@ -352,6 +352,7 @@ What this shows:
 - After 3 hours in the league, v10 never idles. It attacks normally while stamina refills and uses the special for 18% to 23% of its actions against hunters (v8 under the old rule: 53%). It wins more against the v9 hunter than v8 did under the old rule (95 vs 71 of 200).
 - v10 needs about 6 hits to beat a scripted bot instead of 5, and fights against the bots take 39 to 50 s instead of about 32.
 - The v10 hunter wins 120 of 200 against the v10 boss with about 15 HP left on average, and 195 of 200 against v8 under the new rule.
+- These are single seeds. The review (`docs/REVIEW_3_1.md`, data in `results/review31/`) repeats the learned-hunter cells on 3 seeds: v10 wins 48% against the v9 hunter, 34% against the v10 hunter (seed 1's 80/200 was the high end; seeds 2 and 3 gave 67 and 55) and 92% against the notimer hunter. It also compares the 3.0 boss under its own rule, baselines, slowed hunters and hunters trained against each frozen boss for 30 minutes (`results/exploit_v8old/`, `results/exploit_v10/`).
 
 ## Training throughput (custom PPO over TCP, CPU)
 
