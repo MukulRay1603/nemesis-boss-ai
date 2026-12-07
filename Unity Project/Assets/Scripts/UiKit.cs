@@ -276,7 +276,7 @@ public static class UiKit
         public void Set(float frac, float speed = 10f)
         {
             frac = Mathf.Clamp01(frac);
-            shown = shown < 0f ? frac : Mathf.Lerp(shown, frac, 1f - Mathf.Exp(-speed * Time.deltaTime));
+            shown = shown < 0f ? frac : Mathf.Lerp(shown, frac, 1f - Mathf.Exp(-speed * Time.unscaledDeltaTime));
             // Below the cap diameter a pill can't shrink further; fade it out instead.
             float w = shown * width;
             Fill.sizeDelta = new Vector2(Mathf.Max(w, height), height);
@@ -290,5 +290,5 @@ public static class UiKit
     }
 
     public static float Ease(float current, float target, float speed) =>
-        Mathf.Lerp(current, target, 1f - Mathf.Exp(-speed * Time.deltaTime));
+        Mathf.Lerp(current, target, 1f - Mathf.Exp(-speed * Time.unscaledDeltaTime));   // UI runs in real time: menus pause the fight
 }

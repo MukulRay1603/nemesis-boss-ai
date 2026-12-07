@@ -112,6 +112,33 @@ public class ArenaCamera : MonoBehaviour
     }
 
     GameObject playerLabel;
+    Vector3 cineMid;
+    bool cineInit;
+
+    /// Orbit pose for the menus: circles the midpoint of the fighters at about 0.05 rad/s, low and
+    /// close, with a slow breathing height. On the home screen the subjects sit right of centre to
+    /// leave the left side for the menu.
+    void Cinematic(out Vector3 pos, out Vector3 look)
+    {
+        Vector3 mid = (boss.position + player.position) * 0.5f;
+        mid.y = 0f;
+        if (!cineInit) { cineMid = mid; cineInit = true; }
+        cineMid = Vector3.Lerp(cineMid, mid, 1f - Mathf.Exp(-1.5f * Time.unscaledDeltaTime));
+        float t = Time.unscaledTime;
+        float ang = t * 0.05f;
+        float radius = 7.2f + 0.6f * Mathf.Sin(t * 0.11f);
+        pos = cineMid + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * radius
+              + Vector3.up * (1.9f + 0.35f * Mathf.Sin(t * 0.17f));
+        pos.x = Mathf.Clamp(pos.x, -9.2f, 9.2f);
+        pos.z = Mathf.Clamp(pos.z, -9.2f, 9.2f);
+        look = cineMid + Vector3.up * 1.0f;
+        if (GameFlow.StartScreenOpen)
+        {
+            Vector3 fwd = (look - pos); fwd.y = 0f;
+            Vector3 right = Vector3.Cross(Vector3.up, fwd.normalized);
+            look -= right * 1.6f;          // aim left of the subjects: they appear right of centre
+        }
+    }
 
     void LateUpdate()
     {
@@ -129,7 +156,21 @@ public class ArenaCamera : MonoBehaviour
         transform.rotation = Quaternion.LookRotation(lookPoint - transform.position);
         // Narrower-than-16:9 screens get a wider field of view so the sides of the arena stay visible.
         float widen = Mathf.Clamp((1.78f - cam.aspect) * 18f, 0f, 14f);
-        cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, (CurrentMode == Mode.Broadcast ? 50f : 58f) + widen, 1f - Mathf.Exp(-6f * dt));
+        float fov = (CurrentMode == Mode.Broadcast ? 50f : 58f) + widen;
+
+        // Menus: blend into a slow, low orbit around the two fighters (real time, so it keeps moving
+        // while the fight itself is slowed or stopped), with a longer lens.
+        float w = TimeDirector.Cinematic;
+        if (w > 0.001f)
+        {
+            Cinematic(out var cpos, out var clook);
+            float k = w * w * (3f - 2f * w);   // smoothstep
+            var rot = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(clook - cpos), k);
+            transform.position = Vector3.Lerp(transform.position, cpos, k);
+            transform.rotation = rot;
+            fov = Mathf.Lerp(fov, 40f + widen, k);
+        }
+        cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fov, 1f - Mathf.Exp(-6f * Time.unscaledDeltaTime));
 
         // Trauma-based shake: offset and roll from Perlin noise, scaled by trauma squared.
         shakeT += dt * 22f;

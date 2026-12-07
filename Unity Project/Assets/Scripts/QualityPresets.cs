@@ -11,6 +11,10 @@ using UnityEngine.Rendering.Universal;
 ///   High    URP-HighFidelity, 4x MSAA, soft shadows, full post-processing (bloom etc.), all effects
 ///   Ultra   High + 1.5x supersampling, longer shadow distance, extra lights
 ///
+/// Auto starts from a guess based on the device (below), then adjusts itself from the frame rate it
+/// actually measures (AutoTuner): it steps down when the game runs under 40 fps and steps up once
+/// when it holds about 58 fps or more with room to spare. After a step down it never steps up
+/// again in that session, so it cannot flip back and forth. Picking a preset by hand turns this off.
 /// Choose in the in-game settings menu (Esc), or with -quality low|medium|high|ultra|auto.
 /// The choice is saved in PlayerPrefs. URP assets are cloned at runtime so the project files never change.
 /// </summary>
@@ -79,6 +83,65 @@ public static class QualityPresets
     public static void ApplyAuto()
     {
         Apply(Detect(out _), true);
+        AutoNote = "";
+        if (tuner == null && Application.isPlaying)
+            tuner = new GameObject("QualityAutoTuner").AddComponent<AutoTuner>();
+        tuner.Restart();
+    }
+
+    /// Last automatic change, for the settings menu ("" until the tuner has changed anything).
+    public static string AutoNote { get; private set; } = "";
+    static AutoTuner tuner;
+
+    /// Measures real frame times (unscaled, so slow motion does not count) in 3 s windows after a
+    /// 4 s warm-up, and moves the Auto preset one step at a time.
+    class AutoTuner : MonoBehaviour
+    {
+        float warm, windowT;
+        readonly System.Collections.Generic.List<float> frames = new System.Collections.Generic.List<float>();
+        int goodWindows;
+        bool steppedDown;
+
+        void Awake() => DontDestroyOnLoad(gameObject);
+        public void Restart() { warm = 0f; windowT = 0f; frames.Clear(); goodWindows = 0; steppedDown = false; }
+
+        void Update()
+        {
+            if (!IsAuto) return;
+            float dt = Time.unscaledDeltaTime;
+            warm += dt;
+            if (warm < 4f || dt <= 0f || dt > 0.5f) return;   // skip warm-up and hitches (tab switches)
+            frames.Add(dt);
+            windowT += dt;
+            if (windowT < 3f) return;
+
+            frames.Sort();
+            float median = frames[frames.Count / 2], p90 = frames[(int)(frames.Count * 0.9f)];
+            float fps = 1f / median;
+            frames.Clear();
+            windowT = 0f;
+
+            Preset max = Application.platform == RuntimePlatform.WebGLPlayer ? Preset.High : Preset.Ultra;
+            if (fps < 40f && Current > Preset.Low)
+            {
+                Step(Current - 1, fps, "down");
+                steppedDown = true;
+                goodWindows = 0;
+            }
+            else if (!steppedDown && fps >= 57f && p90 < 1f / 45f && Current < max)
+            {
+                if (++goodWindows >= 2) { Step(Current + 1, fps, "up"); goodWindows = 0; }
+            }
+            else goodWindows = 0;
+        }
+
+        void Step(Preset to, float fps, string dir)
+        {
+            Apply(to, true);
+            AutoNote = $"Auto stepped {dir} to {to} after measuring {fps:0} fps.";
+            warm = 2f;   // short settle time before the next window
+            Debug.Log("[Quality] " + AutoNote);
+        }
     }
 
     public static void Apply(Preset p, bool auto)

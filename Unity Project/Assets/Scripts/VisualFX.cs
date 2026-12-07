@@ -33,6 +33,8 @@ public class VisualFX : MonoBehaviour
     Bloom bloom;
     Vignette vignette;
     ChromaticAberration chroma;
+    ColorAdjustments grade;
+    FilmGrain grain;
 
     Renderer bossR, playerR;
     Material bossOrig, bossMat, playerOrig, playerMat, bossVisorMat, playerVisorMat;
@@ -157,11 +159,16 @@ public class VisualFX : MonoBehaviour
         chroma = profile.Add<ChromaticAberration>(true);
         chroma.intensity.value = 0f;
         var col = profile.Add<ColorAdjustments>(true);
+        grade = col;
         col.postExposure.value = 0.25f;
         col.contrast.value = 14f;
         col.saturation.value = 6f;
         col.colorFilter.value = Color.white;
         col.hueShift.value = 0f;
+        grain = profile.Add<FilmGrain>(true);
+        grain.type.value = FilmGrainLookup.Thin1;
+        grain.intensity.value = 0f;
+        grain.response.value = 0.8f;
     }
 
     void SetupLighting()
@@ -735,6 +742,15 @@ public class VisualFX : MonoBehaviour
             vignette.intensity.value = 0.32f + 0.18f * hurtPulse + 0.06f * enrage;
         }
         if (chroma != null) chroma.intensity.value = 0.8f * chromaPulse + 0.4f * phasePulse;
+
+        // Menus: a graded, filmic look that follows TimeDirector's ramp. The home screen keeps some
+        // colour (it is an invitation); the pause screen drains most of it (time has stopped).
+        float cine = TimeDirector.Cinematic;
+        bool pausedLook = SettingsMenu.IsOpen && !GameFlow.StartScreenOpen;
+        if (grade != null) grade.saturation.value = Mathf.Lerp(6f, pausedLook ? -70f : -28f, cine);
+        if (grade != null) grade.postExposure.value = Mathf.Lerp(0.25f, pausedLook ? -0.1f : 0.1f, cine);
+        if (grain != null) { grain.active = tier >= 2; grain.intensity.value = 0.35f * cine; }
+        if (vignette != null) vignette.intensity.value += 0.14f * cine;
         if (bloom != null) bloom.intensity.value = 0.9f + 1.6f * phasePulse;
 
         UpdateRings(dt);
@@ -775,7 +791,7 @@ public class VisualFX : MonoBehaviour
             float pop = k < 0.12f ? Mathf.Lerp(0.6f, 1.25f, k / 0.12f) : Mathf.Lerp(1.25f, 1f, (k - 0.12f) * 3f);
             p.tmp.transform.localScale = Vector3.one * Mathf.Max(1f, pop) * 0.6f;
             if (cam != null) p.tmp.transform.rotation = Quaternion.LookRotation(p.tmp.transform.position - cam.transform.position);
-            p.tmp.color = new Color(p.col.r, p.col.g, p.col.b, 1f - Mathf.Clamp01((k - 0.55f) / 0.45f));
+            p.tmp.color = new Color(p.col.r, p.col.g, p.col.b, (1f - Mathf.Clamp01((k - 0.55f) / 0.45f)) * (1f - TimeDirector.Cinematic));   // hidden behind menus
             if (k >= 1f) { Destroy(p.tmp.gameObject); popups.RemoveAt(i); }
         }
     }

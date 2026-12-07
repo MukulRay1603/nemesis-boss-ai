@@ -60,6 +60,16 @@ export default {
       return json({ stored: rows.length, rejected: events.length - rows.length });
     }
 
+    // Withdrawal: the player switched sharing off; delete every event sent under their random id.
+    if (request.method === "POST" && url.pathname === "/forget") {
+      let body;
+      try { body = JSON.parse(await request.text()); } catch { return json({ error: "bad json" }, 400); }
+      const sid = body && typeof body.sid === "string" ? body.sid : "";
+      if (!/^[0-9a-f]{16}$/.test(sid)) return json({ error: "bad sid" }, 400);
+      const r = await env.DB.prepare("DELETE FROM events WHERE sid = ?").bind(sid).run();
+      return json({ deleted: (r && (r.meta ? r.meta.changes : r.changes)) || 0 });
+    }
+
     if (request.method === "GET" && url.pathname === "/summary") {
       const { results } = await env.DB.prepare(
         `SELECT arm,

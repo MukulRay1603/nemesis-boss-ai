@@ -40,6 +40,17 @@ public class SettingsMenu : MonoBehaviour
     public static bool FpsVisible { get; private set; }
     /// True while the settings menu is open (the HUD fades out behind it).
     public static bool IsOpen { get; private set; }
+    /// Frame the menu closed on, so the same key press does not also act on the screen below.
+    public static int ClosedFrame { get; private set; } = -1;
+    static SettingsMenu instance;
+    TextMeshProUGUI header, footHint;
+    GameObject modeRow, mainMenuBtn;
+    RectTransform resumeBtn;
+    TextMeshProUGUI resumeLabel;
+    Switch shareSwitch;
+
+    /// Opens the menu (the home screen's SETTINGS item).
+    public static void Open() { if (instance != null && !instance.open) { instance.SetOpen(true); AudioFX.Click(); } }
     CanvasGroup hintGroup;
     float hintT;
     Segmented quality, camera, mode;
@@ -55,7 +66,7 @@ public class SettingsMenu : MonoBehaviour
         if (System.Array.IndexOf(args, "-nemesisEval") >= 0) return;
         if (System.Array.IndexOf(args, "-nemesisRecord") >= 0 && !preview) return;
         if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
-        new GameObject("SettingsMenu").AddComponent<SettingsMenu>();
+        instance = new GameObject("SettingsMenu").AddComponent<SettingsMenu>();
     }
 
     void Start()
@@ -84,45 +95,54 @@ public class SettingsMenu : MonoBehaviour
         mrt.anchorMin = Vector2.zero;
         mrt.anchorMax = Vector2.one;
         mrt.offsetMin = mrt.offsetMax = Vector2.zero;
-        m.GetComponent<Image>().color = new Color(0.04f, 0.05f, 0.08f, 0.82f);
+        m.GetComponent<Image>().color = new Color(0.03f, 0.035f, 0.06f, 0.74f);   // the slowed fight stays visible behind, text stays readable
         menu = m.AddComponent<CanvasGroup>();
 
         const float W = 640f;
-        var c = UiKit.Group(mrt, "Content", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(W, 600));
+        var c = UiKit.Group(mrt, "Content", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(W, 680));
         content = c;
-        UiKit.Label(c, "SETTINGS", 26, Vector2.zero, new Vector2(W, 36), TextAlignmentOptions.Center, 20f);
+        header = UiKit.Label(c, "SETTINGS", 26, Vector2.zero, new Vector2(W, 36), TextAlignmentOptions.Center, 20f);
         UiKit.Pill(c, new Vector2(W * 0.5f - 18, -50), new Vector2(36, 2), UiKit.Faint, "Rule");
 
-        Section(c, "GRAPHICS", -96);
-        quality = MakeSegmented(c, new[] { "Auto", "Low", "Medium", "High", "Ultra" }, -120, W, i =>
+        Section(c, "GRAPHICS", -88);
+        quality = MakeSegmented(c, new[] { "Auto", "Low", "Medium", "High", "Ultra" }, -112, W, i =>
         {
             if (i == 0) QualityPresets.ApplyAuto();
             else QualityPresets.Apply((QualityPresets.Preset)(i - 1), false);
         });
-        autoNote = UiKit.Label(c, "", 13, new Vector2(40, -160), new Vector2(W - 80, 40), TextAlignmentOptions.Top, 1f, UiKit.Faint);
+        autoNote = UiKit.Label(c, "", 13, new Vector2(40, -152), new Vector2(W - 80, 40), TextAlignmentOptions.Top, 1f, UiKit.Faint);
         autoNote.enableWordWrapping = true;   // the GPU name can be long: wrap to two lines inside the panel
         autoNote.overflowMode = TextOverflowModes.Ellipsis;
 
-        Section(c, "CAMERA", -214);
-        camera = MakeSegmented(c, new[] { "Third person", "Broadcast" }, -238, W, i =>
+        Section(c, "CAMERA", -206);
+        camera = MakeSegmented(c, new[] { "Third person", "Broadcast" }, -230, W, i =>
             ArenaCamera.SetMode(i == 0 ? ArenaCamera.Mode.ThirdPerson : ArenaCamera.Mode.Broadcast));
 
-        Section(c, "DISPLAY", -300);
-        overlaySwitch = MakeSwitch(c, "AI overlay", new Vector2(W * 0.5f - 250, -326), () =>
+        Section(c, "DISPLAY AND SOUND", -290);
+        float colA = W * 0.5f - 250, colB = W * 0.5f + 40;
+        overlaySwitch = MakeSwitch(c, "AI overlay", new Vector2(colA, -316), () =>
         {
             var o = FindObjectOfType<BossDebugOverlay>();
             if (o != null) o.SetVisible(!o.Visible);
         });
-        fpsSwitch = MakeSwitch(c, "FPS counter", new Vector2(W * 0.5f + 40, -326), () => showFps = !showFps);
+        fpsSwitch = MakeSwitch(c, "FPS counter", new Vector2(colB, -316), () => showFps = !showFps);
+        musicSwitch = MakeSwitch(c, "Music", new Vector2(colA, -352), () => AudioFX.SetMusic(!AudioFX.MusicOn));
+        sfxSwitch = MakeSwitch(c, "Sound effects", new Vector2(colB, -352), () => AudioFX.SetSfx(!AudioFX.SfxOn));
 
-        Section(c, "AUDIO", -390);
-        musicSwitch = MakeSwitch(c, "Music", new Vector2(W * 0.5f - 250, -416), () => AudioFX.SetMusic(!AudioFX.MusicOn));
-        sfxSwitch = MakeSwitch(c, "Sound effects", new Vector2(W * 0.5f + 40, -416), () => AudioFX.SetSfx(!AudioFX.SfxOn));
+        Section(c, "PRIVACY", -404);
+        shareSwitch = MakeSwitch(c, "Share anonymous fight data", new Vector2(colA, -430), () =>
+            Study.SetConsent(Study.Decision != "join"), 320f);
+        UiKit.Label(c, "Moves, hits, fight length and two ratings. No name, account or IP address. Off deletes what was sent.",
+                    13, new Vector2(40, -462), new Vector2(W - 80, 18), TextAlignmentOptions.Center, 0f, UiKit.Faint);
 
-        Section(c, "MODE", -480);
-        mode = MakeSegmented(c, new[] { "Fight", "Watch" }, -504, W, i => GameFlow.SetMode(i == 0));
+        var modeGroup = UiKit.Group(c, "ModeRow", new Vector2(0f, 1f), Vector2.zero, new Vector2(W, 680));
+        modeRow = modeGroup.gameObject;
+        Section(modeGroup, "MODE", -506);
+        mode = MakeSegmented(modeGroup, new[] { "Fight", "Watch" }, -530, W, i => GameFlow.SetMode(i == 0));
 
-        UiKit.Label(c, "ESC  to close", 13, new Vector2(0, -576), new Vector2(W, 18), TextAlignmentOptions.Center, 6f, UiKit.Faint);
+        resumeBtn = PillButton(c, "RESUME", new Vector2(W * 0.5f - 190, -600), 180, () => SetOpen(false), out resumeLabel);
+        mainMenuBtn = PillButton(c, "MAIN MENU", new Vector2(W * 0.5f + 10, -600), 180, () => { SetOpen(false); GameFlow.OpenHome(); }, out _).gameObject;
+        footHint = UiKit.Label(c, "", 13, new Vector2(0, -656), new Vector2(W, 18), TextAlignmentOptions.Center, 6f, UiKit.Faint);
 
         SetOpen(System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-menuPreview") >= 0, true);
         QualityPresets.Changed += Sync;
@@ -140,6 +160,21 @@ public class SettingsMenu : MonoBehaviour
         TouchControls.MenuPressed -= ToggleFromTouch;
         ArenaCamera.ModeChanged -= Sync;
         AudioFX.Changed -= Sync;
+    }
+
+    RectTransform PillButton(RectTransform parent, string label, Vector2 pos, float w, System.Action onClick, out TextMeshProUGUI text)
+    {
+        var bg = UiKit.Pill(parent, pos, new Vector2(w, 40f), new Color(1f, 1f, 1f, 0.1f), label);
+        bg.raycastTarget = true;
+        text = UiKit.Label(parent, label, 15, pos, new Vector2(w, 40f), TextAlignmentOptions.Center, 6f);
+        var b = bg.gameObject.AddComponent<Button>();
+        var cb = b.colors;
+        cb.normalColor = Color.white; cb.highlightedColor = new Color(2.2f, 2.2f, 2.2f, 1f); cb.pressedColor = new Color(1.4f, 1.4f, 1.4f, 1f);
+        cb.fadeDuration = 0.1f;
+        b.colors = cb;
+        b.onClick.AddListener(() => { onClick(); AudioFX.Click(); });
+        text.transform.SetParent(bg.transform, true);
+        return bg.rectTransform;
     }
 
     void Section(RectTransform parent, string title, float y) =>
@@ -175,13 +210,13 @@ public class SettingsMenu : MonoBehaviour
         return seg;
     }
 
-    Switch MakeSwitch(RectTransform parent, string label, Vector2 pos, System.Action onToggle)
+    Switch MakeSwitch(RectTransform parent, string label, Vector2 pos, System.Action onToggle, float labelW = 180f)
     {
         var s = new Switch();
         s.track = UiKit.Pill(parent, pos + new Vector2(0, -4), new Vector2(36, 18), UiKit.Track, "SwitchTrack");
         s.track.raycastTarget = true;
         s.knob = UiKit.Pill(parent, pos + new Vector2(2, -6), new Vector2(14, 14), UiKit.Text, "Knob").rectTransform;
-        var l = UiKit.Label(parent, label, 16, pos + new Vector2(50, 0), new Vector2(180, 24), TextAlignmentOptions.Left, 1f);
+        var l = UiKit.Label(parent, label, 16, pos + new Vector2(50, 0), new Vector2(labelW, 24), TextAlignmentOptions.Left, 1f);
         l.raycastTarget = true;
         foreach (var go in new[] { s.track.gameObject, l.gameObject })
         {
@@ -199,18 +234,22 @@ public class SettingsMenu : MonoBehaviour
         camera.selected = ArenaCamera.CurrentMode == ArenaCamera.Mode.ThirdPerson ? 0 : 1;
         mode.selected = GameFlow.HumanMode ? 0 : 1;
         var rec = QualityPresets.Detect(out string why);
-        autoNote.text = $"Running {QualityPresets.Current}.   Auto suggests {rec} for {why}.";
+        autoNote.text = QualityPresets.IsAuto && QualityPresets.AutoNote.Length > 0
+            ? $"Running {QualityPresets.Current}. {QualityPresets.AutoNote}"
+            : $"Running {QualityPresets.Current}.   Auto starts at {rec} for {why}, then adjusts to the frame rate it measures.";
         var o = FindObjectOfType<BossDebugOverlay>();
         overlaySwitch.on = o != null && o.Visible;
         fpsSwitch.on = showFps;
         musicSwitch.on = AudioFX.MusicOn;
         sfxSwitch.on = AudioFX.SfxOn;
+        shareSwitch.on = Study.Decision == "join";
     }
 
     void ToggleFromTouch() { SetOpen(!open); hintT = 0f; }
 
     void SetOpen(bool v, bool instant = false)
     {
+        if (open && !v) ClosedFrame = Time.frameCount;
         open = v;
         IsOpen = v;
         menu.blocksRaycasts = v;
@@ -223,8 +262,22 @@ public class SettingsMenu : MonoBehaviour
     {
         float dt = Time.unscaledDeltaTime;
         // Ignore the Esc that just closed the start screen (same frame).
-        if (Input.GetKeyDown(KeyCode.Escape) && !GameFlow.StartScreenOpen && !Study.SurveyOpen && Time.frameCount != GameFlow.ClosedFrame)
-        { SetOpen(!open); hintT = 0f; }
+        // Esc closes the menu from anywhere; it opens it (pauses) only during a fight.
+        if (Input.GetKeyDown(KeyCode.Escape) && !Study.SurveyOpen && Time.frameCount != GameFlow.ClosedFrame)
+        {
+            if (open) { SetOpen(false); hintT = 0f; }
+            else if (!GameFlow.StartScreenOpen) { SetOpen(true); hintT = 0f; }
+        }
+        // Q while paused: back to the main menu (the button needs a pointer).
+        if (open && !GameFlow.StartScreenOpen && Input.GetKeyDown(KeyCode.Q) && !Study.SurveyOpen)
+        { SetOpen(false); GameFlow.OpenHome(); }
+        bool home = GameFlow.StartScreenOpen;
+        header.text = home ? "SETTINGS" : "PAUSED";
+        modeRow.SetActive(!home);
+        mainMenuBtn.SetActive(!home);
+        resumeLabel.text = home ? "BACK" : "RESUME";
+        resumeBtn.anchoredPosition = new Vector2(home ? 640f * 0.5f - 90 : 640f * 0.5f - 190, -600);
+        footHint.text = TouchControls.Active ? "" : home ? "ESC  back" : "ESC  resume      Q  main menu";
         if (!GameFlow.StartScreenOpen) PlayerController.InputBlocked = open;
 
         menu.alpha = UiKit.Ease(menu.alpha, open ? 1f : 0f, 12f);
@@ -238,7 +291,7 @@ public class SettingsMenu : MonoBehaviour
         hint.rectTransform.anchoredPosition = new Vector2(0f, -(UiKit.HudTop + 10f));
         hint.rectTransform.localScale = Vector3.one * Mathf.Min(1f, (UiKit.UnitsWide - 2f * m) / 720f);
         fpsText.rectTransform.anchoredPosition = new Vector2(m, m);
-        content.localScale = Vector3.one * UiKit.Fit(660f, 620f);
+        content.localScale = Vector3.one * UiKit.Fit(660f, 700f);
         hintGroup.alpha = UiKit.Ease(hintGroup.alpha, !open && !GameFlow.StartScreenOpen && hintT < 6f && !TouchControls.Active ? 1f : 0f, 3f);
 
         foreach (var seg in new[] { quality, camera, mode })
@@ -253,7 +306,8 @@ public class SettingsMenu : MonoBehaviour
                 seg.labels[i].color = Color.Lerp(seg.labels[i].color, i == seg.selected ? UiKit.Text : UiKit.Faint,
                                                  1f - Mathf.Exp(-12f * dt));
         }
-        foreach (var s in new[] { overlaySwitch, fpsSwitch, musicSwitch, sfxSwitch })
+        if (shareSwitch != null) shareSwitch.on = Study.Decision == "join";
+        foreach (var s in new[] { overlaySwitch, fpsSwitch, musicSwitch, sfxSwitch, shareSwitch })
         {
             s.t = UiKit.Ease(s.t, s.on ? 1f : 0f, 14f);
             var p = s.knob.anchoredPosition;
@@ -270,7 +324,7 @@ public class SettingsMenu : MonoBehaviour
             fpsFrames = 0;
             fpsText.text = $"{fps:0} FPS   ·   {1000f / Mathf.Max(fps, 1f):0.0} MS   ·   {QualityPresets.Current.ToString().ToUpperInvariant()}";
         }
-        fpsText.gameObject.SetActive(showFps);
-        FpsVisible = showFps;
+        FpsVisible = showFps && !GameFlow.StartScreenOpen;   // the home screen stays clean
+        fpsText.gameObject.SetActive(FpsVisible);
     }
 }

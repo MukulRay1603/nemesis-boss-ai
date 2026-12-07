@@ -14,7 +14,12 @@ using UnityEngine.UI;
 /// in a desktop build, -studyUrl URL. With no endpoint nothing here is created, and the game
 /// is exactly the shipped 3.1 game.
 ///
-/// With an endpoint, the start screen offers to join. Players who join are randomly and
+/// Consent lives on the home screen (GameFlow) and in Settings: off until the player chooses, and
+/// the choice is kept in this browser (PlayerPrefs study.decision). The choice can be made even
+/// when no endpoint is set; then nothing is ever sent. Switching it off later asks the endpoint to
+/// delete every event sent under this browser's random id (POST /forget), then drops the id.
+///
+/// With an endpoint, players who join are randomly and
 /// permanently given one of two bosses, without being told which:
 ///   a30  the 3.0 boss (league v8) under the old special rule
 ///   b31  the 3.1 boss (league v10, shipped) under the 3.1 rule
@@ -56,10 +61,21 @@ public class Study : MonoBehaviour
     public static Study Instance { get; private set; }
     public static bool Joined => Instance != null && Instance.decision == "join";
     public static bool SurveyOpen => Instance != null && Instance.surveyOpen;
-    /// True when the study offer card sits under the start card (GameFlow lays the pair out together).
-    public static bool OfferOnStart => Instance != null && Instance.offerRoot != null;
-    public const float OfferH = 104f;
-    RectTransform offerRoot, surveyRoot;
+    RectTransform surveyRoot;
+
+    /// The player's choice: "" (not asked yet), "join" or "decline". Works with or without an endpoint.
+    public static string Decision => Instance != null ? Instance.decision : PlayerPrefs.GetString(KeyDecision, "");
+
+    /// Opt in or out (home screen, Settings). Opting out of a previous opt-in asks the endpoint to
+    /// delete what was sent.
+    public static void SetConsent(bool join)
+    {
+        if (Instance != null) { Instance.Decide(join); return; }
+        bool wasJoined = PlayerPrefs.GetString(KeyDecision, "") == "join";
+        PlayerPrefs.SetString(KeyDecision, join ? "join" : "decline");
+        if (!join && wasJoined) { PlayerPrefs.DeleteKey(KeySid); PlayerPrefs.DeleteKey(KeyArm); }
+        PlayerPrefs.Save();
+    }
 
     string url, decision, sid, arm, forcedArm;
     int fights;
@@ -78,8 +94,7 @@ public class Study : MonoBehaviour
     bool sending;
 
     // UI
-    CanvasGroup offerGroup, surveyGroup;
-    TextMeshProUGUI offerStatus;
+    CanvasGroup surveyGroup;
     readonly Image[][] scaleDots = new Image[2][];
     int[] answers = { 0, 0 };
     bool surveyOpen; int surveyFight; float savedTimeScale = 1f;
@@ -139,6 +154,7 @@ public class Study : MonoBehaviour
     // ── Joining and the boss arm ───────────────────────────────────────────
     void Decide(bool join)
     {
+        if (!join && decision == "join") Forget();
         decision = join ? "join" : "decline";
         PlayerPrefs.SetString(KeyDecision, decision);
         PlayerPrefs.Save();
@@ -257,6 +273,38 @@ public class Study : MonoBehaviour
         sb.Append(",\"touch\":").Append(TouchControls.Active ? 1 : 0);
     }
 
+    /// Withdrawal: ask the endpoint to delete this id's events, then drop the id and the arm, so a
+    /// later opt-in starts as a new anonymous participant.
+    void Forget()
+    {
+        string old = PlayerPrefs.GetString(KeySid, "");
+        queue.Clear();
+        PlayerPrefs.DeleteKey(KeySid);
+        PlayerPrefs.DeleteKey(KeyArm);
+        PlayerPrefs.Save();
+        sid = null; arm = null;
+        if (old.Length > 0) StartCoroutine(PostForget(old));
+    }
+
+    System.Collections.IEnumerator PostForget(string oldSid)
+    {
+        string body = "{\"sid\":\"" + oldSid + "\"}";
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            using (var req = new UnityWebRequest(url + "/forget", "POST"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "text/plain");
+                req.timeout = 10;
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success) { Debug.Log("[Study] deletion request accepted"); yield break; }
+                Debug.LogWarning($"[Study] deletion request failed ({req.error}), retrying");
+            }
+            yield return new WaitForSecondsRealtime(5f);
+        }
+    }
+
     // ── Sending ────────────────────────────────────────────────────────────
     void Enqueue(string json)
     {
@@ -301,22 +349,7 @@ public class Study : MonoBehaviour
         canvas.gameObject.AddComponent<GraphicRaycaster>();
         var rt = (RectTransform)canvas.transform;
 
-        // Offer, under the start card while the start screen is open.
         const float W = 620f;
-        // Rows: title, status and buttons on top; two lines of text below, clear of the buttons.
-        var offer = UiKit.Card(rt, "StudyOffer", new Vector2(0.5f, 0.5f), new Vector2(0, -250), new Vector2(W, OfferH),
-                               new Color(0.06f, 0.07f, 0.10f, 0.92f));
-        offerRoot = (RectTransform)offer.parent;
-        offerGroup = offerRoot.gameObject.AddComponent<CanvasGroup>();
-        UiKit.Label(offer, "HELP TEST THIS BOSS", 15, new Vector2(24, -14), new Vector2(220, 34), TextAlignmentOptions.MidlineLeft, 6f);
-        offerStatus = UiKit.Label(offer, "", 13, new Vector2(250, -14), new Vector2(W - 196 - 12 - 250, 34),
-                                  TextAlignmentOptions.MidlineLeft, 3f, UiKit.Faint);
-        SmallButton(offer, "JOIN", new Vector2(W - 196, -14), () => Decide(true), true);
-        SmallButton(offer, "NO THANKS", new Vector2(W - 104, -14), () => Decide(false), false);
-        UiKit.Label(offer, "Send anonymous fight results and answer two quick questions.", 14,
-                    new Vector2(24, -56), new Vector2(W - 48, 20), TextAlignmentOptions.Left, 0f, UiKit.Muted);
-        UiKit.Label(offer, "You may get one of two boss versions. No names or IPs stored.", 14,
-                    new Vector2(24, -76), new Vector2(W - 48, 20), TextAlignmentOptions.Left, 0f, UiKit.Muted);
 
         // Survey, centred, shown between fights.
         var s = UiKit.Card(rt, "StudySurvey", new Vector2(0.5f, 0.5f), new Vector2(0, 0), new Vector2(W, 300),
@@ -405,13 +438,7 @@ public class Study : MonoBehaviour
 
     void Update()
     {
-        bool showOffer = GameFlow.StartScreenOpen && !surveyOpen;
-        offerRoot.localScale = Vector3.one * GameFlow.CardScale;
-        offerRoot.anchoredPosition = new Vector2(0f, GameFlow.OfferY);
         surveyRoot.localScale = Vector3.one * UiKit.Fit(620f, 300f);
-        offerGroup.alpha = Mathf.Lerp(offerGroup.alpha, showOffer ? 1f : 0f, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
-        offerGroup.blocksRaycasts = showOffer;
-        offerStatus.text = decision == "join" ? "JOINED" : decision == "decline" ? "NOT JOINED" : "";
 
         surveyGroup.alpha = Mathf.Lerp(surveyGroup.alpha, surveyOpen ? 1f : 0f, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
         surveyGroup.blocksRaycasts = surveyOpen;
@@ -425,6 +452,5 @@ public class Study : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) SubmitSurvey();
             else if (Input.GetKeyDown(KeyCode.Backspace)) CloseSurvey(false);
         }
-        else if (GameFlow.StartScreenOpen && decision != "join" && Input.GetKeyDown(KeyCode.J)) Decide(true);
     }
 }

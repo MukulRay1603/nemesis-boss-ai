@@ -117,11 +117,20 @@ public class BossDebugOverlay : MonoBehaviour
     {
         player = boss.player != null ? boss.player.GetComponent<PlayerController>() : null;
         EpisodeStats.Ended += OnEnded;
+        GameFlow.ModeChanged += ResetScore;   // fights behind the home screen do not count
         HideWorldLabels();
         Build();
     }
 
-    void OnDestroy() => EpisodeStats.Ended -= OnEnded;
+    void OnDestroy() { EpisodeStats.Ended -= OnEnded; GameFlow.ModeChanged -= ResetScore; }
+
+    void ResetScore()
+    {
+        fights = 1; bossWins = playerWins = timeouts = 0;
+        history.Clear();
+        System.Array.Clear(phaseMix, 0, phaseMix.Length);
+        titleT = 99f;
+    }
 
     void HideWorldLabels()
     {

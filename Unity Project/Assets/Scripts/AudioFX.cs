@@ -124,8 +124,10 @@ public class AudioFX : MonoBehaviour
         if (c.loadState != AudioDataLoadState.Loaded) { c.LoadAudioData(); return; }   // still decoding: skip once
         var src = sfx[nextSfx];
         nextSfx = (nextSfx + 1) % sfx.Length;
-        src.pitch = pitch;
-        src.volume = vol;
+        // Slow motion behind the menus: effects drop in pitch and level with the time ramp.
+        float cine = TimeDirector.Cinematic;
+        src.pitch = pitch * Mathf.Lerp(1f, 0.62f, cine);
+        src.volume = vol * Mathf.Lerp(1f, 0.55f, cine);
         src.clip = c;
         src.Play();
     }
@@ -173,7 +175,7 @@ public class AudioFX : MonoBehaviour
             h.speed = Mathf.Lerp(h.speed, v, 1f - Mathf.Exp(-18f * dt));
             float k = Mathf.Clamp01(h.speed / 14f);
             h.src.volume = SfxOn ? 0.03f + 0.17f * k : 0f;
-            h.src.pitch = h.basePitch * (1f + 0.3f * k);
+            h.src.pitch = h.basePitch * (1f + 0.3f * k) * Mathf.Lerp(1f, 0.62f, TimeDirector.Cinematic);
         }
     }
 
@@ -214,7 +216,7 @@ public class AudioFX : MonoBehaviour
         lastPhase = ph;
 
         // Music: base always, intensity by phase; quieter behind the start screen.
-        float master = MusicOn ? (GameFlow.StartScreenOpen ? 0.22f : 0.34f) : 0f;
+        float master = MusicOn ? (GameFlow.StartScreenOpen ? 0.26f : SettingsMenu.IsOpen ? 0.2f : 0.34f) : 0f;
         float target = ph == 0 ? 0f : ph == 1 ? 0.55f : 1f;
         highLevel = Mathf.MoveTowards(highLevel, target, Time.unscaledDeltaTime * 0.5f);
         float k = 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime);

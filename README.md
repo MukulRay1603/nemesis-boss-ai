@@ -117,7 +117,8 @@ Requirements: Unity 2022.3.62f3 (packages resolve from `Unity Project/Packages/m
 
 | Key | Action |
 |---|---|
-| Esc | Settings menu: graphics preset, camera mode, overlay, FPS counter |
+| W / S, Enter, 1 2 3 | Home screen: choose Fight, Watch or Settings |
+| Esc | Pause (in a fight) or back: graphics, camera, overlay, FPS, sound, data sharing, mode, main menu (Q) |
 | Tab | Show or hide the HUD and AI overlay |
 | C | Switch camera: third-person lock-on or elevated broadcast view |
 
@@ -128,7 +129,9 @@ Requirements: Unity 2022.3.62f3 (packages resolve from `Unity Project/Packages/m
 | High | URP-HighFidelity | 1.0 | 4x MSAA + SMAA | 50 m | full, with bloom | full |
 | Ultra | URP-HighFidelity | 1.5 | 4x MSAA + SMAA | 80 m | full, with bloom | full + pillar lights |
 
-Auto picks Low for handhelds, shader level below 4.5 or under 2 GB VRAM; Medium for integrated GPUs, under 4 GB VRAM or under 4 threads; High under 8 GB VRAM or under 8 threads; Ultra otherwise. The choice is saved between runs. Command-line overrides: `-quality low|medium|high|ultra|auto`, `-camera third|broadcast`, `-fixedCamera` (original scene camera), `-noFx`, `-noOverlay`, `-menuPreview` (open the settings menu at start, for screenshots).
+The game opens on a home screen with the boss fighting the AI hunter behind it in slow motion (0.3x) and a slow orbiting camera. Pausing slows the fight down to a stop in Fight mode, so the player cannot be hit while the menu is open, and to 0.15x in Watch mode; colour drains, film grain and letterbox bars come in, and sound drops in pitch. Resuming ramps back in about a quarter of a second.
+
+Auto picks a starting preset from the device, then measures the frame rate (3 s windows after a 4 s warm-up): it steps down below 40 fps and steps up after two windows at 57 fps or more, and never steps up again after a step down. Starting presets: Low for handhelds, shader level below 4.5 or under 2 GB VRAM; Medium for integrated GPUs, under 4 GB VRAM or under 4 threads; High under 8 GB VRAM or under 8 threads; Ultra otherwise. A manual choice is saved between runs. Command-line overrides: `-quality low|medium|high|ultra|auto`, `-camera third|broadcast`, `-fixedCamera` (original scene camera), `-noFx`, `-noOverlay`, `-menuPreview` (open the settings menu at start, for screenshots).
 
 ### Taunt bridge (optional)
 

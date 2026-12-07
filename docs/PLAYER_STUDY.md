@@ -8,7 +8,7 @@ Every result so far comes from bots. The 3.1 review (docs/REVIEW_3_1.md) could n
 
 ## Design
 
-- **Opt-in.** With an endpoint configured, the start screen shows a small "Help test this boss" card with JOIN and NO THANKS (J also joins). Nothing is sent unless the player joins.
+- **Opt-in.** The home screen shows a "Help tune the boss" card with two equal buttons, NO THANKS and YES, SHARE; nothing is preselected and nothing is sent unless the player says yes, and with no endpoint set (as in every build now) nothing is sent at all; the answer is only stored. After a choice the card shrinks to one line. The choice can be changed at any time in Settings (Privacy). Switching it off asks the endpoint to delete every event sent under that browser's id (`POST /forget`) and drops the id.
 - **Blind A/B.** On joining, the player is randomly and permanently (per browser) given one arm:
   - `a30`: the 3.0 boss (league v8, `Resources/Study/BossAgent30.onnx`) under the old special rule;
   - `b31`: the shipped 3.1 boss (league v10) under the 3.1 rule.
@@ -21,10 +21,10 @@ Every result so far comes from bots. The 3.1 review (docs/REVIEW_3_1.md) could n
 
 | File | What it does |
 |---|---|
-| `Unity Project/Assets/Scripts/Study.cs` | Offer, arm assignment, measurements, survey, sending (retries after the next fight) |
+| `Unity Project/Assets/Scripts/Study.cs` | Consent (`SetConsent`, `Forget`), arm assignment, measurements, survey, sending (retries after the next fight) |
 | `Unity Project/Assets/Plugins/WebGL/NemesisStudy.jslib` | Reads `window.NEMESIS_STUDY_URL` and the page query |
 | `Unity Project/Assets/WebGLTemplates/Nemesis/index.html` | `window.NEMESIS_STUDY_URL = ""` (empty = off) |
-| `study/worker.js`, `study/schema.sql`, `study/wrangler.toml` | Cloudflare Worker + D1 endpoint: `POST /e` (validated events), `GET /summary` (per-arm totals only) |
+| `study/worker.js`, `study/schema.sql`, `study/wrangler.toml` | Cloudflare Worker + D1 endpoint: `POST /e` (validated events), `POST /forget` (deletes one id's events), `GET /summary` (per-arm totals only) |
 | `study/local_server.mjs` | Runs the same `worker.js` on `http://127.0.0.1:8787` with SQLite, for testing |
 | `study/analyze.py` | Per-arm win rate with a player-level bootstrap interval, survey means |
 
@@ -35,8 +35,9 @@ Test hook: `?arm=a` or `?arm=b` in the page URL (desktop: `-studyArm a|b`) force
 ## Tested (2026-12-07)
 
 - Endpoint, run locally through `local_server.mjs`: stores valid events, rejects malformed ones, CORS preflight answered, `/summary` correct.
-- WebGL build, served locally with the URL pointed at the local endpoint: offer card shown, J joins, arm `a30` assigned and the 3.0 model loaded; four fights recorded; survey appeared after fight 1 and paused the game; answers 4 and 2 stored as entered; with real key presses, 3 dashes, 2 wind-ups dashed and a 620 ms median reaction were recorded; `?arm=b` gave `arm=b31, forced=1`.
+- WebGL build, served locally with the URL pointed at the local endpoint: offer card shown (since replaced by the home screen card), J joins, arm `a30` assigned and the 3.0 model loaded; four fights recorded; survey appeared after fight 1 and paused the game; answers 4 and 2 stored as entered; with real key presses, 3 dashes, 2 wind-ups dashed and a 620 ms median reaction were recorded; `?arm=b` gave `arm=b31, forced=1`.
 - `analyze.py` on the test data.
+- `/forget` through `local_server.mjs`: with events from two ids stored, deleting one removed only that id's rows, `/summary` then showed only the other arm, a malformed id was refused.
 - Not tested: a deployed Worker (no account), phones and touch, the survey buttons by mouse (the test browser's clicks do not reach the game; keys do), and what happens when PlayerPrefs storage is blocked (private browsing).
 
 ## How many players
@@ -45,7 +46,7 @@ Telling 35% from 50% boss wins needs about 170 fights per arm, 25% vs 45% about 
 
 ## Going live (needs Ray)
 
-1. **OK to collect** anonymous gameplay data on the portfolio page and itch.io, and the consent wording on the card (current text: "Send anonymous fight results and answer two quick questions. You may get one of two boss versions. No names or IPs stored.").
+1. **OK to collect** anonymous gameplay data on the portfolio page and itch.io, and the consent wording on the home screen card (current text: "Share anonymous fight data (moves, hits, fight length) and two quick ratings, to compare two boss versions. No name, account or IP address. The game is the same either way. Change it anytime in Settings; switching it off also deletes what was sent.").
 2. **A Cloudflare account** (free tier) to deploy the Worker, or another host for the same two routes. Then:
    ```
    cd study
