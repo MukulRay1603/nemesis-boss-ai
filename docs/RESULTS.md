@@ -315,6 +315,44 @@ What this shows:
 - The v9 hunter still needs the delay it was trained with: with it off, it loses 200 of 200.
 - `v9hunter_vs_shipped` (the build's new default boss, v8, against the default hunter, v9) gives the same 200 results as `v9hunter_vs_v8boss`, as expected from the seeded runs.
 
+## 3.1 special rule, league_v10 (2026-12-07, 3 h, 10 instances, D-019, CPU slot from Tinker, SPARK told). Data: `results/league_v10/`, `results/special31/`
+New rule: the special costs 30 stamina when its wind-up starts, hit or miss, in every phase (before: 20, only on a hit, free in phase 3). Started from the v8 boss and the v9 hunter (`--boss-init`, `--hunter-init`), easy-boss share 5%: 3,180 updates, 1,628,160 rounds, stopped by the time limit. No crash, all 10 instances stayed up. Memory: free RAM 12.3 GB at the lowest, commit 31.3 GB at most, trainer 1.27 GB, all 10 instances 1.86 GB.
+
+| Minutes | Boss wins vs current hunter | Hunter wins | Timeouts | Boss special share | Hunter dash share |
+|---|---|---|---|---|---|
+| 0 to 30 | 8% | 92% | 0% | 12% | 6.8% |
+| 30 to 60 | 11% | 89% | 0% | 13% | 7.6% |
+| 60 to 90 | 7% | 93% | 0% | 14% | 6.9% |
+| 90 to 120 | 27% | 73% | 0% | 18% | 9.3% |
+| 120 to 150 | 31% | 69% | 0% | 23% | 9.8% |
+| 150 to 180 | 29% | 71% | 0% | 24% | 9.9% |
+
+Boss vs scripted bot: 95% averaged over the updates that had bot fights (a few fights per update).
+
+In-game cross-evals (Windows build, 200 fights each, seed 1, Sentis CPU, delay on, timer hidden, new rule unless marked). Columns as in the league_v9 table.
+
+| Boss | Opponent | Boss wins | Hunter wins | Timeouts | Mean fight (s) | Damage taken per fight | Connecting hits per fight | Hits that dealt damage | Idle | Attack | Special |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| v8, old rule | v9 hunter | 71 | 129 | 0 | 31.6 | 78.3 | 14.1 | 28% to 56% | 29% | 18% | 53% |
+| v8 | v9 hunter | 10 | 190 | 0 | 33.7 | 43.6 | 8.1 | 27% to 54% | 80% | 8% | 12% |
+| v8 | notimer hunter | 43 | 157 | 0 | 36.4 | 69.0 | 7.0 | 49% to 99% | 81% | 7% | 12% |
+| v8 | v10 hunter | 5 | 195 | 0 | 32.8 | 36.1 | 7.6 | 24% to 47% | 78% | 9% | 13% |
+| v8 | hard bot | 36 | 0 | 164 | 87.9 | 61.4 | 3.1 | all | 89% | 3% | 8% |
+| v8 | default bot | 200 | 0 | 0 | 46.0 | 100.0 | 5.0 | all | 82% | 6% | 11% |
+| v10 | v9 hunter | 95 | 105 | 0 | 31.6 | 88.0 | 15.2 | 29% to 58% | 0% | 78% | 22% |
+| v10 | notimer hunter | 182 | 18 | 0 | 31.3 | 98.5 | 13.3 | 37% to 74% | 0% | 82% | 18% |
+| v10 | v10 hunter | 80 | 120 | 0 | 32.1 | 84.7 | 15.1 | 28% to 56% | 0% | 77% | 23% |
+| v10 | hard bot | 200 | 0 | 0 | 49.7 | 100.0 | 6.4 | 78% to 100% | 0% | 68% | 32% |
+| v10 | default bot | 200 | 0 | 0 | 39.0 | 100.0 | 6.2 | 81% to 100% | 0% | 66% | 34% |
+
+No boss used dodge (0% in every row).
+
+What this shows:
+- The old rule let the boss use a free special: v8 relied on it. Charged at the wind-up, v8 waits for stamina about 80% of the time and loses to every learned hunter; against the hard bot most fights reach the 90 s limit.
+- After 3 hours in the league, v10 never idles. It attacks normally while stamina refills and uses the special for 18% to 23% of its actions against hunters (v8 under the old rule: 53%). It wins more against the v9 hunter than v8 did under the old rule (95 vs 71 of 200).
+- v10 needs about 6 hits to beat a scripted bot instead of 5, and fights against the bots take 39 to 50 s instead of about 32.
+- The v10 hunter wins 120 of 200 against the v10 boss with about 15 HP left on average, and 195 of 200 against v8 under the new rule.
+
 ## Training throughput (custom PPO over TCP, CPU)
 
 | Date | Setup | Throughput |

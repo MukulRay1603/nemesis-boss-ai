@@ -189,3 +189,7 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - v8 under the new rule, before retraining (`results/special31/eval_pre/`): 10/200 against the v9 hunter, and 36/200 against the hard bot with 164 timeouts. It idles whenever the special is not affordable, so a retrain is needed.
 - `train_league.py --hunter-init` starts the hunter from a league `hunter.pt`.
 - league_v10: 10 envs, 3 h, boss from `results/league_v8/boss.pt`, hunter from `results/league_v9/hunter.pt`, easy-boss share fixed at 5% (both start trained). CPU only; Tinker and SPARK told; check_load GO.
+- Tinker asked for lower priority mid-run: the 10 instances and the trainer were set to BelowNormal, and the trainer now launches them that way (f1715e5).
+- league_v10 ended at the 3 h limit: 3,180 updates, 1.63 million rounds, no crash. The boss's win rate against the current hunter went from about 8% to about 30%.
+- Evals (`results/special31/eval_v10/`, numbers in RESULTS.md): v10 boss 95/200 against the v9 hunter, 182/200 against the notimer hunter, 80/200 against the v10 hunter, 200/200 against both bots, 0 timeouts. It never idles and uses the special for about a fifth of its actions.
+- Shipped (D-025): `Assets/Models/BossAgent.onnx` = league_v10 boss; `Assets/Resources/HunterAgent.onnx` = league_v10 hunter. Eval copies `BossAgent_v10` and `HunterAgent_v10` added to Resources. Windows and WebGL rebuilt.

@@ -9,6 +9,7 @@ Release versions (1.0, 2.0, ...) are separate from policy names (v3, v4, v5: the
 | 2.1 playable | 2026-11-23 to 24 | 1a762e8 to 7eef102 | Web build, touch controls, compact phone layout | v3 policy; player can fight it | WebGL build about 14 MB |
 | 2.2 retrained (policies v4, v5) | 2026-11-24 | 3eba2d2, 8428390, 22229b6 | unchanged | Custom PPO in the shipped game; v5 adds 4 opponent-profile inputs | 100% vs both bots in about 27 s, but by special-attack spam (86 to 94% of decisions) |
 | 3.0 co-trained hunter | 2026-11-25 to 29 | bd2463f to (this commit) | unchanged look; Watch mode now shows the RL hunter | Boss and hunter both learn in a self-play league (league v6 to v9). Ships the league v8 boss and the league v9 hunter. Hunter has a 0.16 to 0.30 s reaction delay and no telegraph timer | v8 boss beats both scripted bots 200/200 and the v9 hunter 71/200 (hunter wins with about 20 HP left); special share about 50% against hunters (v5: 93% against bots) |
+| 3.1 special costs stamina | 2026-12-07 | 68517f7 to (this commit) | unchanged | The special costs 30 stamina at its wind-up, hit or miss, in every phase (before: 20, only on a hit, free in phase 3). Boss and hunter retrained together under the new rule (league_v10, 3 h from v8 and the v9 hunter); ships the v10 boss and the v10 hunter | v10 boss beats both scripted bots 200/200, the v9 hunter 95/200 and the v10 hunter 80/200; special share 18% to 23% against hunters. v8 under the new rule without retraining: 10/200 against the v9 hunter |
 
 ## What each step taught
 
@@ -17,6 +18,7 @@ Release versions (1.0, 2.0, ...) are separate from policy names (v3, v4, v5: the
 - **2.2, policy v4: an optimiser finds the exploit.** Retraining in the shipped game gave a perfect win rate through one move. RL works as an automated playtester: it showed the special attack is dominant.
 - **2.2, policy v5: adaptation needs varied opponents.** Profile inputs changed nothing, because the bots it faced did not differ in ways that matter.
 - **3.0: the opponent must learn too, and must play fair.** Hand-nerfing the special would only swap one trick for another. A hunter that learns to punish the boss forced variety without scripting it. But each hunter first found an inhuman shortcut: stalling to the timeout (fixed by its reward), then timing dash i-frames off the exact telegraph countdown (fixed by a reaction delay and by hiding the countdown). Only once it saw what a player sees did the boss learn a mixed style. The art direction in REDESIGN.md is not done yet.
+- **3.1: a rule change needs a retrain.** A missed special was free, which reading the code showed. Charging it at the wind-up made the 3.0 boss idle 80% of the time and lose; 3 more hours in the league turned that idle time into normal attacks, with the special down to about a fifth of actions.
 
 ## Authorship
 

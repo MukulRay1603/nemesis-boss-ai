@@ -1,10 +1,10 @@
 # Nemesis Boss AI
 
-A boss fight in Unity where the boss's decisions come from a PPO policy, exported to ONNX and run in-game with Unity Sentis. In version 3.0 the boss was trained in a self-play league against a second policy, an RL hunter that uses the player's moveset, so it had to learn to fight an opponent that adapts back. You can fight the boss yourself or watch it fight the trained hunter. A separate Python bridge can add LLM-generated taunts.
+A boss fight in Unity where the boss's decisions come from a PPO policy, exported to ONNX and run in-game with Unity Sentis. In version 3.0 the boss was trained in a self-play league against a second policy, an RL hunter that uses the player's moveset, so it had to learn to fight an opponent that adapts back. Version 3.1 makes the special attack cost stamina whether it hits or not, and retrains both sides under that rule. You can fight the boss yourself or watch it fight the trained hunter. A separate Python bridge can add LLM-generated taunts.
 
 ![Nemesis fight](media/preview.png)
 
-**Versions.** This README describes 3.0. The original April 2026 build (white arena) is kept unchanged under tag [`v1.0-legacy`](../../tree/v1.0-legacy). [docs/VERSIONS.md](docs/VERSIONS.md) lists every version since, what changed and what each step showed.
+**Versions.** This README describes 3.1. The original April 2026 build (white arena) is kept unchanged under tag [`v1.0-legacy`](../../tree/v1.0-legacy). [docs/VERSIONS.md](docs/VERSIONS.md) lists every version since, what changed and what each step showed.
 
 ![Nemesis 1.0 legacy: white boss and hunter in the original arena](docs/gallery/legacy.gif)
 
@@ -26,19 +26,31 @@ A boss fight in Unity where the boss's decisions come from a PPO policy, exporte
 
 All numbers below were measured in the real Unity build (not a re-implementation), with the commands in [Reproducing the evaluation](#reproducing-the-evaluation). Episodes are 90 s at most.
 
+### 3.1: special attack costs stamina, hit or miss
+
+Before 3.1, a special attack that missed cost nothing (stamina was charged only on a hit), and in phase 3 the stamina check was skipped, so the boss could use it every cycle. In 3.1 the special costs 30 stamina when its wind-up starts, in every phase; damage is unchanged. The v8 boss and v9 hunter were then trained together for another 3 hours under the new rule (league_v10). 200 fights per cell, seed 1. Data: [`results/special31/`](results/special31/).
+
+| Boss | vs hard bot | vs default bot | vs notimer hunter | vs v9 hunter | vs v10 hunter | Special share vs hunters |
+|---|---|---|---|---|---|---|
+| League v10 (shipped) | 200/200 | 200/200 | 182/200 | 95/200 | 80/200 | 18% to 23% |
+| League v8, new rule, not retrained | 36/200, 164 timeouts | 200/200 | 43/200 | 10/200 | 5/200 | 12% to 13% |
+| League v8, old rule (3.0) | 200/200 | not run | 178/200 | 71/200 | not run | 53% |
+
+Boss wins out of 200. Under the new rule the old v8 boss idles about 80% of the time while it waits for stamina, and loses most fights. After retraining, v10 never idles: it fills the gaps with normal attacks (77% to 82% of its actions against hunters) and uses the special for about a fifth. It beats the v9 hunter in 95 of 200 fights (v8 under the old rule: 71). The v10 hunter, trained alongside it, wins 120 of 200 against it and finishes with about 15 of 100 HP left on average, so the fights in Watch mode stay close. Neither boss uses the dodge action.
+
 ### 3.0: bosses against learned hunters
 
 200 fights per cell, seed 1. Both hunters were trained with the reaction delay and without the wind-up countdown, and play with them here. "v9 hunter" is the strongest hunter, from the last 3-hour league run. Data: [`results/league_v9/eval/`](results/league_v9/eval/).
 
 | Boss | vs hard bot | vs notimer hunter | vs v9 hunter | Special share vs hunters |
 |---|---|---|---|---|
-| League v8 (shipped) | 200/200 | 178/200 | 71/200 | 47% to 53% |
+| League v8 (shipped in 3.0) | 200/200 | 178/200 | 71/200 | 47% to 53% |
 | League v9 | 200/200 | 193/200 | 60/200 | 71% to 77% |
 | League notimer (15 min run) | 200/200 | 139/200 | 3/200 | 74% to 76% |
 | v5 (scripted-bot training) | 200/200 | 72/200 | 19/200 | 67% to 75% |
 | v3 (original) | 163/200, 37 timeouts | 130/200 | 37/200 | 0% |
 
-Boss wins out of 200. The v8 and v9 bosses are about equally strong against the two hunters (62% and 63% of 400 fights). v8 ships because it uses its special attack about half the time against hunters instead of 71% to 77%, which is the variety the league was meant to produce. Against the v9 hunter, the v8 boss loses 129 of 200, but the hunter finishes with about 20 of 100 HP left on average, so most fights are close. The v9 hunter cancels roughly half of the hits that reach it with dash invulnerability; with the wind-up countdown visible, an earlier hunter cancelled over 93%.
+Boss wins out of 200. The v8 and v9 bosses are about equally strong against the two hunters (62% and 63% of 400 fights). v8 shipped in 3.0 because it uses its special attack about half the time against hunters instead of 71% to 77%, which is the variety the league was meant to produce. Against the v9 hunter, the v8 boss loses 129 of 200, but the hunter finishes with about 20 of 100 HP left on average, so most fights are close. The v9 hunter cancels roughly half of the hits that reach it with dash invulnerability; with the wind-up countdown visible, an earlier hunter cancelled over 93%.
 
 Bosses trained only against scripted bots (v3, v5) lose most fights to the learned hunters, even though v5 beats both bots every time. Every number, including the training curves, is in [docs/RESULTS.md](docs/RESULTS.md).
 
@@ -154,7 +166,7 @@ The older `eval/run_eval.py` is a standalone Python re-implementation of the fig
 
 ## The gameplay clip
 
-`media/nemesis3_two_fights_1080p60.mp4` (68.9 s, 1920x1080, 60 fps, about 65 MB, gitignored) is two full fights between the shipped boss and the v9 hunter, Ultra preset, recorded offscreen. Each fight was recorded with:
+`media/nemesis3_two_fights_1080p60.mp4` (68.9 s, 1920x1080, 60 fps, about 65 MB, gitignored) is two full fights between the 3.0 boss (v8) and the v9 hunter, recorded before the 3.1 rule change, Ultra preset, recorded offscreen. Each fight was recorded with:
 
 ```powershell
 & ".\Unity Project\Builds\Windows\Nemesis.exe" -batchmode -nemesisRecord 60 -fights 1 -fps 60 -seed 13 -sentis cpu -quality ultra -ffmpeg ffmpeg -hunterBrain HunterAgent -out media\nemesis3_fight_seed13_1080p60
@@ -173,7 +185,7 @@ Seed 13: the boss wins at 33.3 s with 10/300 HP left. Seed 8: the hunter wins at
 | Move speed | 3.0 (x1.3, x1.6 by phase) | 2.0 | 3.0 |
 | Dash | | 0.2 s invulnerable, 0.8 s cooldown (human and RL hunter only) | |
 
-Boss state timings: Idle 0.35 s, Telegraph 0.45 s, Attack 0.30 s, Recovery 0.85 / 0.65 / 0.45 s by phase, Dodge 0.50 s. The special attack needs 20 stamina unless the boss is in phase 3.
+Boss state timings: Idle 0.35 s, Telegraph 0.45 s, Attack 0.30 s, Recovery 0.85 / 0.65 / 0.45 s by phase, Dodge 0.50 s. The special attack costs 30 stamina when its wind-up starts, hit or miss, in every phase (3.1; before, 20 stamina only on a hit and none in phase 3, which `-legacySpecial 1` restores).
 
 ## Observation vector
 
@@ -207,8 +219,9 @@ python training/train_league.py --envs 10 --max-hours 3 --run-id league_v9 --bos
 |---|---|---|---|
 | league_v6, v7 | 11 to 20 min | hunter stalled to the timeout (reward problem) | record only |
 | league_test_fix | 15 min | hunter dashed through about 98% of hits by reading the exact wind-up countdown | record only |
-| league_v8 | 3 h | with a 0.16 to 0.30 s reaction delay, still over 93% | boss shipped |
-| league_v9 | 3 h | countdown hidden: the lead changes hands, the hunter cancels about half of hits | hunter shipped |
+| league_v8 | 3 h | with a 0.16 to 0.30 s reaction delay, still over 93% | boss shipped in 3.0 |
+| league_v9 | 3 h | countdown hidden: the lead changes hands, the hunter cancels about half of hits | hunter shipped in 3.0 |
+| league_v10 | 3 h | 3.1 special rule, from v8 and the v9 hunter: the boss falls to about 8% wins, then recovers to about 30% by trading idle time for normal attacks | boss and hunter shipped in 3.1 |
 
 Decisions behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md) (D-019 to D-024).
 
