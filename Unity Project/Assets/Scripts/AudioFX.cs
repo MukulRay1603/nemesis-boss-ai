@@ -76,9 +76,10 @@ public class AudioFX : MonoBehaviour
         for (int i = 0; i < sfx.Length; i++) { sfx[i] = gameObject.AddComponent<AudioSource>(); sfx[i].playOnAwake = false; }
         musicBase = MusicSource(Load("music_base"));
         musicHigh = MusicSource(Load("music_intensity"));
-        musicBase.Play();
-        musicHigh.Play();                   // started together so the two layers stay in step
-        musicHigh.volume = 0f;
+        // Browsers decode audio in the background: the music starts once both loops are loaded,
+        // scheduled on the same DSP time so the two layers stay in step.
+        musicBase.clip?.LoadAudioData();
+        musicHigh.clip?.LoadAudioData();
 
         BossAgent.TelegraphStarted += OnTelegraph;
         PlayerController.Swung += OnPlayerSwing;
@@ -109,6 +110,7 @@ public class AudioFX : MonoBehaviour
     void Play(AudioClip c, float vol, float pitch = 1f)
     {
         if (!SfxOn || c == null || sfx == null) return;
+        if (c.loadState != AudioDataLoadState.Loaded) { c.LoadAudioData(); return; }   // still decoding: skip once
         var src = sfx[nextSfx];
         nextSfx = (nextSfx + 1) % sfx.Length;
         src.pitch = pitch;
@@ -138,8 +140,20 @@ public class AudioFX : MonoBehaviour
         else Play(playerWon ? lose : win, 0.45f);   // Watch: the boss's side, quieter
     }
 
+    bool musicStarted;
+
     void Update()
     {
+        bool loaded = musicBase.clip != null && musicHigh.clip != null &&
+            musicBase.clip.loadState == AudioDataLoadState.Loaded && musicHigh.clip.loadState == AudioDataLoadState.Loaded;
+        if (!musicStarted && (loaded || Time.realtimeSinceStartup > 12f))   // fallback if load state is never reported
+        {
+            double at = AudioSettings.dspTime + 0.1;
+            musicBase.PlayScheduled(at);
+            musicHigh.PlayScheduled(at);
+            musicStarted = true;
+            Debug.Log("[Audio] music started");
+        }
         if (Input.GetKeyDown(KeyCode.M) && !Study.SurveyOpen) SetMusic(!MusicOn);
 
         // Boss state changes: swing and dodge sounds.
