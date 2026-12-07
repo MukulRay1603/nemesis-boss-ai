@@ -1,0 +1,421 @@
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using TMPro;
+using Unity.Sentis;
+using UnityEngine;
+using UnityEngine.Networking;
+using UnityEngine.UI;
+
+/// <summary>
+/// Opt-in player study (docs/PLAYER_STUDY.md).
+///
+/// Off unless an endpoint is configured: on the web, window.NEMESIS_STUDY_URL in the page;
+/// in a desktop build, -studyUrl URL. With no endpoint nothing here is created, and the game
+/// is exactly the shipped 3.1 game.
+///
+/// With an endpoint, the start screen offers to join. Players who join are randomly and
+/// permanently given one of two bosses, without being told which:
+///   a30  the 3.0 boss (league v8) under the old special rule
+///   b31  the 3.1 boss (league v10, shipped) under the 3.1 rule
+/// Players who decline, or never answer, get the shipped 3.1 boss.
+///
+/// For each finished Fight-mode fight of a participant, one anonymous event is sent: the boss
+/// arm, the result, its length, HP left, the phase reached, damage taken per phase, and how
+/// fast the player dashed after the boss's wind-ups. After fights 1, 3 and 6 the game pauses
+/// for two 1-to-5 questions (fair? fight again?). No names, no free text, no IP address stored
+/// by the endpoint (study/worker.js). The id is a random string kept in this browser.
+///
+/// Test hook: ?arm=a or ?arm=b in the page URL (or -studyArm a|b) forces the arm; events are
+/// then marked forced=1 so they can be left out of the analysis.
+/// </summary>
+public class Study : MonoBehaviour
+{
+    public const string Build = "3.1-study1";
+    const string KeyDecision = "study.decision";   // "" (not asked), "join", "decline"
+    const string KeySid = "study.sid";
+    const string KeyArm = "study.arm";
+    const string KeyFights = "study.fights";
+    static readonly int[] SurveyAfter = { 1, 3, 6 };
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [DllImport("__Internal")] static extern string NemesisStudyUrl();
+    [DllImport("__Internal")] static extern string NemesisPageQuery();
+#else
+    static string NemesisStudyUrl() => Arg("-studyUrl") ?? "";
+    static string NemesisPageQuery() => Arg("-studyArm") is string a ? "arm=" + a : "";
+#endif
+
+    static string Arg(string n)
+    {
+        var args = System.Environment.GetCommandLineArgs();
+        int i = System.Array.IndexOf(args, n);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+    }
+
+    public static Study Instance { get; private set; }
+    public static bool Joined => Instance != null && Instance.decision == "join";
+    public static bool SurveyOpen => Instance != null && Instance.surveyOpen;
+
+    string url, decision, sid, arm, forcedArm;
+    int fights;
+    BossAgent boss;
+    ModelAsset shippedBoss, oldBoss;
+
+    // Per-fight measurements
+    float[] dmgByPhase = new float[3];
+    int teles, specials, telesDashed, dashes;
+    readonly List<float> reactMs = new List<float>();
+    bool windowOpen; float windowStart;
+    float fightStart;
+
+    // Outgoing events, kept until the endpoint accepts them
+    readonly List<string> queue = new List<string>();
+    bool sending;
+
+    // UI
+    CanvasGroup offerGroup, surveyGroup;
+    TextMeshProUGUI offerStatus;
+    readonly Image[][] scaleDots = new Image[2][];
+    int[] answers = { 0, 0 };
+    bool surveyOpen; int surveyFight; float savedTimeScale = 1f;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Bootstrap()
+    {
+        var args = System.Environment.GetCommandLineArgs();
+        foreach (var f in new[] { "-nemesisEval", "-nemesisTrain", "-nemesisRecord" })
+            if (System.Array.IndexOf(args, f) >= 0) return;
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+        string url = "";
+        try { url = NemesisStudyUrl() ?? ""; } catch (System.Exception) { }
+        url = url.Trim();
+        if (!url.StartsWith("https://") && !url.StartsWith("http://127.0.0.1") && !url.StartsWith("http://localhost")) return;
+        var b = FindObjectOfType<BossAgent>();
+        if (b == null) return;
+        var old = Resources.Load<ModelAsset>("Study/BossAgent30");
+        if (old == null) { Debug.LogError("[Study] Resources/Study/BossAgent30 missing; study off"); return; }
+        Instance = new GameObject("Study").AddComponent<Study>();
+        Instance.url = url.TrimEnd('/');
+        Instance.boss = b;
+        Instance.shippedBoss = b.modelAsset;
+        Instance.oldBoss = old;
+    }
+
+    void Start()
+    {
+        decision = PlayerPrefs.GetString(KeyDecision, "");
+        fights = PlayerPrefs.GetInt(KeyFights, 0);
+        string q = "";
+        try { q = NemesisPageQuery() ?? ""; } catch (System.Exception) { }
+        foreach (var part in q.TrimStart('?').Split('&'))
+            if (part == "arm=a") forcedArm = "a30"; else if (part == "arm=b") forcedArm = "b31";
+
+        BossAgent.TelegraphStarted += OnTelegraph;
+        PlayerController.HumanDashed += OnDash;
+        CombatEvents.Hit += OnHit;
+        EpisodeStats.Ended += OnEnded;
+        GameFlow.ModeChanged += ResetFight;
+
+        BuildUi();
+        if (decision == "join") ApplyArm();
+        ResetFight();
+        Debug.Log($"[Study] endpoint set, decision='{decision}', arm={(arm ?? "-")}");
+    }
+
+    void OnDestroy()
+    {
+        BossAgent.TelegraphStarted -= OnTelegraph;
+        PlayerController.HumanDashed -= OnDash;
+        CombatEvents.Hit -= OnHit;
+        EpisodeStats.Ended -= OnEnded;
+        GameFlow.ModeChanged -= ResetFight;
+    }
+
+    // ── Joining and the boss arm ───────────────────────────────────────────
+    void Decide(bool join)
+    {
+        decision = join ? "join" : "decline";
+        PlayerPrefs.SetString(KeyDecision, decision);
+        PlayerPrefs.Save();
+        if (join) ApplyArm();
+        else { arm = null; BossAgent.LegacySpecial = false; boss.SetModel(shippedBoss); }
+        ResetFight();
+        Debug.Log($"[Study] decision={decision} arm={(arm ?? "-")}");
+    }
+
+    void ApplyArm()
+    {
+        sid = PlayerPrefs.GetString(KeySid, "");
+        if (sid.Length == 0)
+        {
+            sid = System.Guid.NewGuid().ToString("N").Substring(0, 16);
+            PlayerPrefs.SetString(KeySid, sid);
+        }
+        arm = PlayerPrefs.GetString(KeyArm, "");
+        if (arm != "a30" && arm != "b31")
+        {
+            arm = UnityEngine.Random.value < 0.5f ? "a30" : "b31";
+            PlayerPrefs.SetString(KeyArm, arm);
+        }
+        PlayerPrefs.Save();
+        string use = forcedArm ?? arm;
+        BossAgent.LegacySpecial = use == "a30";
+        boss.SetModel(use == "a30" ? oldBoss : shippedBoss);
+    }
+
+    // ── Measurements (notification only, nothing feeds back into the fight) ─
+    void ResetFight()
+    {
+        dmgByPhase = new float[3];
+        teles = specials = telesDashed = dashes = 0;
+        reactMs.Clear();
+        windowOpen = false;
+        fightStart = Time.time;
+    }
+
+    void OnTelegraph(bool special)
+    {
+        if (!Joined || !GameFlow.HumanMode) return;
+        teles++;
+        if (special) specials++;
+        windowOpen = true;
+        windowStart = Time.time;
+    }
+
+    void OnDash()
+    {
+        if (!Joined || !GameFlow.HumanMode) return;
+        dashes++;
+        if (windowOpen)
+        {
+            reactMs.Add((Time.time - windowStart) * 1000f);
+            telesDashed++;
+            windowOpen = false;
+        }
+    }
+
+    void OnHit(Vector3 pos, float dmg, bool byBoss, bool special)
+    {
+        if (!Joined || !GameFlow.HumanMode || !byBoss) return;
+        dmgByPhase[Mathf.Clamp(boss.currentPhase, 0, 2)] += dmg;
+    }
+
+    void FixedUpdate()
+    {
+        // The dash window of a wind-up closes when the swing is over.
+        if (windowOpen && boss.currentBossState != BossAgent.BossState.Telegraph &&
+            boss.currentBossState != BossAgent.BossState.Attack)
+            windowOpen = false;
+    }
+
+    void OnEnded(EpisodeResult r)
+    {
+        if (!Joined || !GameFlow.HumanMode || GameFlow.StartScreenOpen) { ResetFight(); return; }
+        fights++;
+        PlayerPrefs.SetInt(KeyFights, fights);
+        PlayerPrefs.Save();
+
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        reactMs.Sort();
+        float median = reactMs.Count == 0 ? -1f : reactMs[reactMs.Count / 2];
+        var sb = new StringBuilder();
+        sb.Append("{\"kind\":\"fight\"");
+        Common(sb);
+        sb.Append(",\"n\":").Append(fights);
+        sb.Append(",\"outcome\":\"").Append(r.outcome).Append('"');
+        sb.Append(",\"dur\":").Append(r.duration.ToString("F1", inv));
+        sb.Append(",\"boss_hp\":").Append(r.bossHP.ToString("F0", inv));
+        sb.Append(",\"player_hp\":").Append(Mathf.Max(0f, r.playerHP).ToString("F0", inv));
+        sb.Append(",\"phase\":").Append(r.finalPhase);
+        sb.Append(",\"dmg_p\":[").Append(dmgByPhase[0].ToString("F0", inv)).Append(',')
+          .Append(dmgByPhase[1].ToString("F0", inv)).Append(',').Append(dmgByPhase[2].ToString("F0", inv)).Append(']');
+        sb.Append(",\"swings\":").Append(r.bossSwings);
+        sb.Append(",\"hits\":").Append(r.bossHits);
+        sb.Append(",\"specials\":").Append(specials);
+        sb.Append(",\"dashes\":").Append(dashes);
+        sb.Append(",\"teles\":").Append(teles);
+        sb.Append(",\"teles_dashed\":").Append(telesDashed);
+        sb.Append(",\"react_med_ms\":").Append(median.ToString("F0", inv));
+        sb.Append('}');
+        Enqueue(sb.ToString());
+        ResetFight();
+
+        if (System.Array.IndexOf(SurveyAfter, fights) >= 0) OpenSurvey(fights);
+    }
+
+    void Common(StringBuilder sb)
+    {
+        sb.Append(",\"v\":1,\"build\":\"").Append(Build).Append('"');
+        sb.Append(",\"sid\":\"").Append(sid).Append('"');
+        sb.Append(",\"arm\":\"").Append(forcedArm ?? arm).Append('"');
+        sb.Append(",\"forced\":").Append(forcedArm != null ? 1 : 0);
+        sb.Append(",\"touch\":").Append(TouchControls.Active ? 1 : 0);
+    }
+
+    // ── Sending ────────────────────────────────────────────────────────────
+    void Enqueue(string json)
+    {
+        queue.Add(json);
+        if (queue.Count > 50) queue.RemoveAt(0);
+        if (!sending) StartCoroutine(Send());
+    }
+
+    System.Collections.IEnumerator Send()
+    {
+        sending = true;
+        while (queue.Count > 0)
+        {
+            int n = queue.Count;
+            string body = "{\"events\":[" + string.Join(",", queue.GetRange(0, n)) + "]}";
+            using (var req = new UnityWebRequest(url + "/e", "POST"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "text/plain");   // a "simple" CORS request: no preflight
+                req.timeout = 10;
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    queue.RemoveRange(0, n);
+                    Debug.Log($"[Study] sent {n} event(s)");
+                }
+                else
+                {
+                    Debug.LogWarning($"[Study] send failed ({req.error}); will retry after the next fight");
+                    break;
+                }
+            }
+        }
+        sending = false;
+    }
+
+    // ── UI ─────────────────────────────────────────────────────────────────
+    void BuildUi()
+    {
+        var canvas = UiKit.MakeCanvas(transform, "StudyCanvas", 95);
+        canvas.gameObject.AddComponent<GraphicRaycaster>();
+        var rt = (RectTransform)canvas.transform;
+
+        // Offer, under the start card while the start screen is open.
+        const float W = 620f;
+        var offer = UiKit.Card(rt, "StudyOffer", new Vector2(0.5f, 0.5f), new Vector2(0, -270), new Vector2(W, 96),
+                               new Color(0.06f, 0.07f, 0.10f, 0.92f));
+        offerGroup = offer.parent.gameObject.AddComponent<CanvasGroup>();
+        UiKit.Label(offer, "HELP TEST THIS BOSS", 13, new Vector2(24, -16), new Vector2(300, 18), TextAlignmentOptions.Left, 6f);
+        UiKit.Label(offer, "Send anonymous fight results and answer two quick questions.", 13,
+                    new Vector2(24, -40), new Vector2(380, 18), TextAlignmentOptions.Left, 0f, UiKit.Muted);
+        UiKit.Label(offer, "You may get one of two boss versions. No names or IPs stored.", 13,
+                    new Vector2(24, -60), new Vector2(380, 18), TextAlignmentOptions.Left, 0f, UiKit.Muted);
+        offerStatus = UiKit.Label(offer, "", 12, new Vector2(W - 24, -76), new Vector2(200, 16),
+                                  TextAlignmentOptions.Right, 3f, UiKit.Faint, new Vector2(0, 1));
+        offerStatus.rectTransform.pivot = new Vector2(1, 1);
+        SmallButton(offer, "JOIN", new Vector2(W - 196, -18), () => Decide(true), true);
+        SmallButton(offer, "NO THANKS", new Vector2(W - 104, -18), () => Decide(false), false);
+
+        // Survey, centred, shown between fights.
+        var s = UiKit.Card(rt, "StudySurvey", new Vector2(0.5f, 0.5f), new Vector2(0, 0), new Vector2(W, 300),
+                           new Color(0.06f, 0.07f, 0.10f, 0.95f));
+        surveyGroup = s.parent.gameObject.AddComponent<CanvasGroup>();
+        UiKit.Label(s, "TWO QUICK QUESTIONS", 20, new Vector2(0, -26), new Vector2(W, 28), TextAlignmentOptions.Center, 10f);
+        Question(s, 0, "Did that fight feel fair?", "not at all", "completely", -78);
+        Question(s, 1, "Would you fight this boss again?", "no", "right now", -158);
+        SmallButton(s, "SEND", new Vector2(W * 0.5f - 86, -240), SubmitSurvey, true);
+        SmallButton(s, "SKIP", new Vector2(W * 0.5f + 6, -240), () => CloseSurvey(false), false);
+        surveyGroup.alpha = 0f; surveyGroup.blocksRaycasts = false;
+    }
+
+    void Question(RectTransform s, int qi, string text, string lo, string hi, float y)
+    {
+        UiKit.Label(s, text, 16, new Vector2(0, y), new Vector2(620, 22), TextAlignmentOptions.Center);
+        scaleDots[qi] = new Image[5];
+        for (int i = 0; i < 5; i++)
+        {
+            int v = i + 1;
+            var b = UiKit.Card(s, "Q" + qi + "_" + v, new Vector2(0, 1), new Vector2(190 + i * 50, y - 30), new Vector2(40, 34));
+            var fill = b.parent.GetChild(0).GetComponent<Image>();
+            scaleDots[qi][i] = fill;
+            var hit = b.parent.GetComponent<Image>(); hit.raycastTarget = true;
+            b.parent.gameObject.AddComponent<Button>().onClick.AddListener(() => Answer(qi, v));
+            UiKit.Label(b, v.ToString(), 16, new Vector2(0, -6), new Vector2(40, 22), TextAlignmentOptions.Center);
+        }
+        UiKit.Label(s, lo, 11, new Vector2(80, y - 40), new Vector2(104, 16), TextAlignmentOptions.Right, 1f, UiKit.Faint);
+        UiKit.Label(s, hi, 11, new Vector2(446, y - 40), new Vector2(110, 16), TextAlignmentOptions.Left, 1f, UiKit.Faint);
+    }
+
+    void SmallButton(RectTransform parent, string label, Vector2 pos, UnityEngine.Events.UnityAction onClick, bool primary)
+    {
+        var b = UiKit.Card(parent, label, new Vector2(0, 1), pos, new Vector2(80, 34));
+        var fill = b.parent.GetChild(0).GetComponent<Image>();
+        if (primary) fill.color = new Color(0.55f, 0.85f, 1f, 0.22f);
+        var hit = b.parent.GetComponent<Image>(); hit.raycastTarget = true;
+        var btn = b.parent.gameObject.AddComponent<Button>();
+        btn.targetGraphic = fill;
+        btn.onClick.AddListener(onClick);
+        UiKit.Label(b, label, 12, new Vector2(0, -9), new Vector2(80, 16), TextAlignmentOptions.Center, 4f);
+    }
+
+    void Answer(int q, int v)
+    {
+        answers[q] = v;
+        for (int i = 0; i < 5; i++)
+            scaleDots[q][i].color = i + 1 == v ? new Color(0.55f, 0.85f, 1f, 0.45f) : UiKit.CardFill;
+    }
+
+    void OpenSurvey(int fight)
+    {
+        surveyOpen = true;
+        surveyFight = fight;
+        answers = new[] { 0, 0 };
+        for (int q = 0; q < 2; q++) for (int i = 0; i < 5; i++) scaleDots[q][i].color = UiKit.CardFill;
+        savedTimeScale = Time.timeScale;
+        Time.timeScale = 0f;                 // the next fight waits for the answer
+        PlayerController.InputBlocked = true;
+    }
+
+    void SubmitSurvey()
+    {
+        if (answers[0] == 0 || answers[1] == 0) return;
+        CloseSurvey(true);
+    }
+
+    void CloseSurvey(bool send)
+    {
+        if (!surveyOpen) return;
+        surveyOpen = false;
+        Time.timeScale = savedTimeScale <= 0f ? 1f : savedTimeScale;
+        PlayerController.InputBlocked = GameFlow.StartScreenOpen;
+        var sb = new StringBuilder();
+        sb.Append("{\"kind\":\"survey\"");
+        Common(sb);
+        sb.Append(",\"n\":").Append(surveyFight);
+        sb.Append(",\"fair\":").Append(send ? answers[0] : 0);
+        sb.Append(",\"again\":").Append(send ? answers[1] : 0);
+        sb.Append('}');
+        Enqueue(sb.ToString());
+        boss.ResetEpisode();   // fresh fight after the pause
+        ResetFight();
+    }
+
+    void Update()
+    {
+        bool showOffer = GameFlow.StartScreenOpen && !surveyOpen;
+        offerGroup.alpha = Mathf.Lerp(offerGroup.alpha, showOffer ? 1f : 0f, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
+        offerGroup.blocksRaycasts = showOffer;
+        offerStatus.text = decision == "join" ? "JOINED" : decision == "decline" ? "NOT JOINED" : "";
+
+        surveyGroup.alpha = Mathf.Lerp(surveyGroup.alpha, surveyOpen ? 1f : 0f, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
+        surveyGroup.blocksRaycasts = surveyOpen;
+
+        if (surveyOpen)
+        {
+            // Keyboard: 1 to 5 answers the first unanswered question, Enter sends, Backspace skips.
+            for (int v = 1; v <= 5; v++)
+                if (Input.GetKeyDown(KeyCode.Alpha0 + v) || Input.GetKeyDown(KeyCode.Keypad0 + v))
+                    Answer(answers[0] == 0 ? 0 : 1, v);
+            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) SubmitSurvey();
+            else if (Input.GetKeyDown(KeyCode.Backspace)) CloseSurvey(false);
+        }
+        else if (GameFlow.StartScreenOpen && decision != "join" && Input.GetKeyDown(KeyCode.J)) Decide(true);
+    }
+}

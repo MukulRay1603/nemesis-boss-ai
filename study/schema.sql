@@ -1,0 +1,12 @@
+-- Player study events (docs/PLAYER_STUDY.md). One row per event; no IP address, no user agent.
+CREATE TABLE IF NOT EXISTS events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  received_at TEXT    NOT NULL,           -- UTC, ISO 8601, set by the endpoint
+  kind        TEXT    NOT NULL,           -- fight | survey
+  sid         TEXT    NOT NULL,           -- random id kept in the player's browser
+  arm         TEXT    NOT NULL,           -- a30 | b31
+  forced      INTEGER NOT NULL DEFAULT 0, -- 1 = arm forced by a test URL; leave out of the analysis
+  build       TEXT    NOT NULL,
+  payload     TEXT    NOT NULL            -- the whole event as JSON
+);
+CREATE INDEX IF NOT EXISTS events_arm ON events (arm, kind);

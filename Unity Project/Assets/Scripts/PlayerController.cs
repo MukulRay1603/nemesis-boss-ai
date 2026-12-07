@@ -45,6 +45,8 @@ public class PlayerController : MonoBehaviour
     private float dashTimer, dashCdTimer, invulnTimer;
     private Vector3 dashDir;
     public static bool InputBlocked = false;  // set while a menu is open
+    /// Notification only (player study): a human-controlled dash started.
+    public static event System.Action HumanDashed;
     // Touch controls (TouchControls.cs) write these; they share the keyboard path below.
     public static Vector2 VirtualMove;
     public static bool VirtualAttack, VirtualDash;
@@ -206,6 +208,7 @@ public class PlayerController : MonoBehaviour
             dashCdTimer = dashCooldown;
             invulnTimer = dashInvulnerability;
             SetColor(DodgeColor); colorTimer = 0.3f;
+            if (humanControlled) HumanDashed?.Invoke();
         }
         wantDash = false;
 

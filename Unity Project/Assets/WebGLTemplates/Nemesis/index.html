@@ -212,6 +212,11 @@
   <footer>Nemesis by Mukul Rayana. Unity 2022.3, Unity Sentis 1.2, URP.</footer>
 
   <script>
+    // Player study (docs/PLAYER_STUDY.md): set this to the study endpoint to show the opt-in offer.
+    // Empty = the study is off and nothing is collected.
+    window.NEMESIS_STUDY_URL = "";
+  </script>
+  <script>
     var canvas = document.querySelector("#unity-canvas");
     var loading = document.querySelector("#loading");
     var bar = document.querySelector("#bar > div");

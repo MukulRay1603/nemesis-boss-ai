@@ -42,6 +42,9 @@ public class BossAgent : MonoBehaviour
     public static float SpecialCost = 30f;
     public static bool LegacySpecial = false;
 
+    /// Notification only (player study): a wind-up started; true for the special attack.
+    public static event System.Action<bool> TelegraphStarted;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void ReadSpecialArgs()
     {
@@ -150,7 +153,24 @@ public class BossAgent : MonoBehaviour
         }
 
         if (modelAsset == null) { Debug.LogError("[Boss] No ModelAsset!"); return; }
+        LoadModel();
+        ResetEpisode();
+    }
 
+    /// Player study (Study.cs): swap the policy at runtime and start a fresh fight.
+    public void SetModel(ModelAsset asset)
+    {
+        if (asset == null || asset == modelAsset && m_Ready) return;
+        modelAsset = asset;
+        m_Worker?.Dispose();
+        m_Ready = false;
+        m_ProbsOutput = null;
+        LoadModel();
+        ResetEpisode();
+    }
+
+    void LoadModel()
+    {
         m_RuntimeModel = ModelLoader.Load(modelAsset);
         foreach (var layer in m_RuntimeModel.layers)
         {
@@ -174,9 +194,7 @@ public class BossAgent : MonoBehaviour
                 ? BackendType.CPU : BackendType.GPUCompute);
         m_Worker = WorkerFactory.CreateWorker(ActiveBackend, m_RuntimeModel);
         m_Ready = true;
-        Debug.Log($"[Boss] Sentis loaded on {ActiveBackend}. Ready.");
-
-        ResetEpisode();
+        Debug.Log($"[Boss] Sentis loaded on {ActiveBackend} ({modelAsset.name}). Ready.");
     }
 
     // ──────────────────────────────────────────────────────────────────────
@@ -366,6 +384,7 @@ public class BossAgent : MonoBehaviour
             case BossState.Telegraph:
                 stateTimer = telegraphDuration;
                 m_Swings++;
+                TelegraphStarted?.Invoke(pendingAction == 3);
                 break;
             case BossState.Attack:
                 stateTimer = attackDuration;

@@ -202,7 +202,7 @@ public class SettingsMenu : MonoBehaviour
     {
         float dt = Time.unscaledDeltaTime;
         // Ignore the Esc that just closed the start screen (same frame).
-        if (Input.GetKeyDown(KeyCode.Escape) && !GameFlow.StartScreenOpen && Time.frameCount != GameFlow.ClosedFrame)
+        if (Input.GetKeyDown(KeyCode.Escape) && !GameFlow.StartScreenOpen && !Study.SurveyOpen && Time.frameCount != GameFlow.ClosedFrame)
         { SetOpen(!open); hintT = 0f; }
         if (!GameFlow.StartScreenOpen) PlayerController.InputBlocked = open;
 

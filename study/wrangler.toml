@@ -1,0 +1,12 @@
+# Deploy (needs a Cloudflare account and Ray's OK, see docs/PLAYER_STUDY.md):
+#   npx wrangler d1 create nemesis-study          then paste the id below
+#   npx wrangler d1 execute nemesis-study --remote --file schema.sql
+#   npx wrangler deploy
+name = "nemesis-study"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nemesis-study"
+database_id = "REPLACE_WITH_D1_ID"
