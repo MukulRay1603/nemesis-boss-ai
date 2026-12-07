@@ -4,9 +4,10 @@ Unity Project/Assets/Resources/Audio/. Deterministic: the same seed gives the sa
 
     python tools/make_audio.py
 
-Sounds (mono, 44.1 kHz):
+Sounds (mono, 44.1 kHz), energy-blade style:
     boss_windup, boss_windup_special, boss_swing, boss_dodge, hit_player, hit_special,
-    player_swing, hit_boss, dash, phase_up, win, lose, ui_click
+    player_swing, hit_boss, dash, phase_up, win, lose, ui_click,
+    blade_hum (2 s seamless loop; the game bends its pitch and volume with blade speed)
 Music (stereo, 44.1 kHz, 120 bpm, 16 bars = 32 s, loops seamlessly):
     music_base       pads, bass, soft drums (always on during a fight)
     music_intensity  driving drums and an arpeggio, same length and key (faded in by phase)
@@ -130,12 +131,13 @@ def reverb(x, mix=0.25, decay=0.45, sr=SR):
     return (1 - mix) * x + mix * out
 
 
-def write(name, x, stereo=None):
+def write(name, x, stereo=None, fade_in=True):
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name + ".wav")
     if stereo is None:
-        k = int(0.002 * SR)                      # 2 ms fade-in: no click at the first sample
-        x = x.copy(); x[:k] *= np.linspace(0, 1, k)
+        if fade_in:                              # 2 ms fade-in: no click at the first sample (not for loops)
+            k = int(0.002 * SR)
+            x = x.copy(); x[:k] *= np.linspace(0, 1, k)
         data = (np.clip(x, -1, 1) * 32767).astype(np.int16)
         ch = 1
     else:
@@ -232,6 +234,86 @@ def ui_click():
     n = int(dur * SR)
     x = np.sin(2 * np.pi * 1800 * t_axis(dur)) * exp_env(n, 0.012)
     return fade_tail(norm(x, 0.5), 5)
+
+
+# ── energy blade (3.1 sound pass: Ray asked for "slash, light saber", not "bonk") ──
+def blade_tone(f_curve, n, buzz=0.35):
+    """Humming energy blade: a low fundamental with a detuned twin, odd harmonics and a soft
+    buzz, its pitch following f_curve (Hz per sample)."""
+    ph = 2 * np.pi * np.cumsum(f_curve) / SR
+    x = np.sin(ph) + 0.6 * np.sin(ph * 1.007) + 0.35 * np.sin(3 * ph) + 0.18 * np.sin(5 * ph)
+    b = np.sign(np.sin(ph * 2.0)) * buzz                       # square-ish buzz an octave up
+    x = x + lp(b, 1800)
+    flutter = 1 + 0.12 * np.sin(2 * np.pi * 31 * np.arange(n) / SR) + 0.05 * noise(n).cumsum() / np.sqrt(n)
+    return x * flutter
+
+
+def blade_hum():
+    """Seamless 2 s loop of the idle blade hum (pitch and volume are moved in game by blade speed)."""
+    dur = 2.0; n = int(dur * SR)
+    f = np.full(n, 92.5)                                       # integer cycles per loop: 185 cycles in 2 s
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = np.sin(ph) + 0.5 * np.sin(ph * 2) * 0.4 + 0.3 * np.sin(3 * ph) + 0.15 * np.sin(5 * ph)
+    x += 0.25 * np.sin(2 * np.pi * 93.0 * np.arange(n) / SR)  # 186 cycles: slow beating, still seamless
+    x *= 1 + 0.08 * np.sin(2 * np.pi * 4.0 * np.arange(n) / SR)
+    x = lp(np.tile(x, 2), 2500)[n:]                            # filter over two copies: loop stays seamless
+    return norm(x, 0.6)
+
+
+def blade_swing(dur, f_lo, f_hi, level, air=0.35):
+    """A swing: the hum swells and bends up then down (as if passing the ear), with a little air."""
+    n = int(dur * SR)
+    k = np.linspace(0, 1, n)
+    bend = np.sin(np.pi * np.clip(k / 0.85, 0, 1)) ** 1.3
+    f = f_lo + (f_hi - f_lo) * bend
+    amp = (np.sin(np.pi * np.clip(k / 0.9, 0, 1)) ** 1.6)
+    x = blade_tone(f, n) * amp
+    whoosh_ = sweep_filter(noise(n), 600, 5000, "low") * amp * air
+    x = reverb(x + bp(whoosh_, 300, 6000), 0.15, 0.4)
+    return fade_tail(norm(x, level), 20)
+
+
+def crackle(n, density=0.004, lo=1800, hi=9000):
+    """Sparse random spikes through a band-pass: an electric sizzle."""
+    s = (rng.random(n) < density) * rng.standard_normal(n) * 2.5
+    s += noise(n) * 0.4
+    return lp(bp(s, lo, hi), 7000)
+
+
+def blade_hit(dur, level, heavy=False):
+    """Blade meets body: a hot sizzle with a pitch-dropping zap, no thump."""
+    n = int(dur * SR)
+    t = t_axis(dur)
+    zap = blade_tone(np.linspace(240 if heavy else 320, 70, n) ** 1.0, n, buzz=0.6) * exp_env(n, 0.12 if heavy else 0.07)
+    sizzle = crackle(n, 0.01 if heavy else 0.006) * exp_env(n, 0.25 if heavy else 0.12)
+    flash = hp(noise(n), 3000) * exp_env(n, 0.01)
+    x = 1.1 * zap + 0.6 * sizzle + 0.3 * flash
+    if heavy:   # clash: bright metallic partials and a longer crackling tail
+        ring = sum(np.sin(2 * np.pi * f * t) * a for f, a in ((523, 1), (1187, 0.6), (2290, 0.4)))
+        x += 0.35 * ring * exp_env(n, 0.3) + 0.5 * crackle(n, 0.003, 800, 5000) * exp_env(n, 0.5)
+    return fade_tail(norm(soft_clip(reverb(x, 0.22, 0.5), 1.3), level), 40)
+
+
+def blade_windup(special):
+    """Wind-up: the blade charges, its hum rising and trembling; the special adds a crackling surge."""
+    dur = 0.5; n = int(dur * SR)
+    k = np.linspace(0, 1, n)
+    f = (70 if special else 95) + (90 if special else 70) * k ** 1.7
+    trem = 1 + (0.35 if special else 0.15) * np.sin(2 * np.pi * (8 + 22 * k) * t_axis(dur))
+    x = blade_tone(f, n, buzz=0.5 if special else 0.3) * trem * k ** 1.2
+    if special:
+        x += 0.4 * crackle(n, 0.004 + 0.01 * k.mean()) * k ** 2
+    return fade_tail(norm(reverb(x, 0.15), 0.7 if special else 0.6), 15)
+
+
+def dash_whoosh():
+    """Dash: a quick airy rush with a faint blade trail."""
+    n = int(0.28 * SR)
+    k = np.linspace(0, 1, n)
+    amp = np.sin(np.pi * k) ** 2
+    air = bp(sweep_filter(noise(n), 1200, 7000, "low"), 400, 9000) * amp
+    trail = blade_tone(np.linspace(150, 210, n), n, 0.2) * amp * 0.25
+    return fade_tail(norm(air + trail, 0.5), 15)
 
 
 # ── music ────────────────────────────────────────────────────────────────
@@ -343,15 +425,16 @@ def music_intensity():
 
 
 def main():
-    write("boss_windup", boss_windup(False))
-    write("boss_windup_special", boss_windup(True))
-    write("boss_swing", whoosh(0.3, 400, 4500, 0.35, 0.75))
-    write("boss_dodge", whoosh(0.35, 250, 2000, 0.5, 0.5))
-    write("hit_player", impact(0.45, 70, 0.6, 0.9))
-    write("hit_special", impact(0.9, 50, 0.9, 1.0, ring_hz=310))
-    write("player_swing", whoosh(0.22, 900, 8000, 0.3, 0.6))
-    write("hit_boss", slash())
-    write("dash", whoosh(0.25, 1500, 6000, 0.2, 0.55))
+    write("boss_windup", blade_windup(False))
+    write("boss_windup_special", blade_windup(True))
+    write("boss_swing", blade_swing(0.38, 95, 165, 0.8))
+    write("boss_dodge", whoosh(0.35, 250, 2000, 0.5, 0.45))
+    write("hit_player", blade_hit(0.5, 0.8))
+    write("hit_special", blade_hit(1.0, 0.95, heavy=True))
+    write("player_swing", blade_swing(0.3, 120, 210, 0.65))
+    write("hit_boss", blade_hit(0.4, 0.7))
+    write("dash", dash_whoosh())
+    write("blade_hum", blade_hum(), fade_in=False)
     write("phase_up", phase_up())
     write("win", sting([293.66, 369.99, 440.0, 587.33], 0.12, 1.4, 0.7))      # D major, rising
     write("lose", sting([440.0, 349.23, 293.66, 220.0], 0.18, 1.6, 0.8))      # falling D minor

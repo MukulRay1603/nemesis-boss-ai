@@ -28,6 +28,10 @@ public class AudioFX : MonoBehaviour
     AudioSource[] sfx;                 // small pool, so a pitch change never alters a sound already playing
     int nextSfx;
     AudioSource musicBase, musicHigh;
+
+    // Blade hum: one quiet loop per fighter; louder and higher while the blade moves fast.
+    class Hum { public FighterAnimator anim; public AudioSource src; public Vector3 last; public float speed; public float basePitch; }
+    readonly Hum[] hums = new Hum[2];
     AudioClip windup, windupSpecial, bossSwing, bossDodge, hitPlayer, hitSpecial, playerSwing, hitBoss, dash,
               phaseUp, win, lose, click;
     BossAgent.BossState lastState;
@@ -76,6 +80,13 @@ public class AudioFX : MonoBehaviour
         for (int i = 0; i < sfx.Length; i++) { sfx[i] = gameObject.AddComponent<AudioSource>(); sfx[i].playOnAwake = false; }
         musicBase = MusicSource(Load("music_base"));
         musicHigh = MusicSource(Load("music_intensity"));
+        var humClip = Load("blade_hum");
+        for (int i = 0; i < 2; i++)
+        {
+            var s = gameObject.AddComponent<AudioSource>();
+            s.clip = humClip; s.loop = true; s.playOnAwake = false; s.volume = 0f;
+            hums[i] = new Hum { src = s, basePitch = i == 0 ? 0.85f : 1.1f };   // boss lower, player higher
+        }
         // Browsers decode audio in the background: the music starts once both loops are loaded,
         // scheduled on the same DSP time so the two layers stay in step.
         musicBase.clip?.LoadAudioData();
@@ -142,6 +153,30 @@ public class AudioFX : MonoBehaviour
 
     bool musicStarted;
 
+    void UpdateHums()
+    {
+        float dt = Mathf.Max(Time.unscaledDeltaTime, 1e-4f);
+        for (int i = 0; i < 2; i++)
+        {
+            var h = hums[i];
+            if (h.anim == null)
+            {
+                h.anim = (i == 0 ? boss.gameObject : player.gameObject).GetComponent<FighterAnimator>();
+                if (h.anim == null || h.anim.hand == null) continue;    // VisualFX attaches it a frame after start
+                h.last = h.anim.hand.TransformPoint(0f, 1.2f, 0f);
+            }
+            if (h.src.clip == null) continue;
+            if (!h.src.isPlaying && h.src.clip.loadState == AudioDataLoadState.Loaded) h.src.Play();
+            Vector3 tip = h.anim.hand.TransformPoint(0f, 1.2f, 0f);   // blade tip
+            float v = Time.timeScale > 0f ? (tip - h.last).magnitude / dt : 0f;
+            h.last = tip;
+            h.speed = Mathf.Lerp(h.speed, v, 1f - Mathf.Exp(-18f * dt));
+            float k = Mathf.Clamp01(h.speed / 14f);
+            h.src.volume = SfxOn ? 0.05f + 0.4f * k : 0f;
+            h.src.pitch = h.basePitch * (1f + 0.45f * k);
+        }
+    }
+
     void Update()
     {
         bool loaded = musicBase.clip != null && musicHigh.clip != null &&
@@ -164,6 +199,8 @@ public class AudioFX : MonoBehaviour
             else if (s == BossAgent.BossState.Dodge) Play(bossDodge, 0.5f);
             lastState = s;
         }
+        UpdateHums();
+
         // Dashes (state 4), for the human and for the RL hunter.
         int ps = player.StateIndex;
         if (ps != lastPlayerState)
