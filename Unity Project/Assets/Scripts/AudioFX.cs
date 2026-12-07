@@ -54,7 +54,7 @@ public class AudioFX : MonoBehaviour
 
     public static void SetMusic(bool on) { MusicOn = on; PlayerPrefs.SetInt(KeyMusic, on ? 1 : 0); PlayerPrefs.Save(); Changed?.Invoke(); }
     public static void SetSfx(bool on) { SfxOn = on; PlayerPrefs.SetInt(KeySfx, on ? 1 : 0); PlayerPrefs.Save(); Changed?.Invoke(); }
-    public static void Click() { if (instance != null) instance.Play(instance.click, 0.5f); }
+    public static void Click() { if (instance != null) instance.Play(instance.click, 0.4f); }
 
     static AudioClip Load(string n)
     {
@@ -134,21 +134,21 @@ public class AudioFX : MonoBehaviour
     int variation;
     float Vary(float amount) => 1f + amount * (((variation++ * 7919) % 9) / 4f - 1f);
 
-    void OnTelegraph(bool special) => Play(special ? windupSpecial : windup, special ? 0.8f : 0.55f, special ? 1f : Vary(0.04f));
-    void OnPlayerSwing() => Play(playerSwing, 0.45f, Vary(0.08f));
+    void OnTelegraph(bool special) => Play(special ? windupSpecial : windup, special ? 0.6f : 0.4f, special ? 1f : Vary(0.04f));
+    void OnPlayerSwing() => Play(playerSwing, 0.3f, Vary(0.06f));
 
     void OnHit(Vector3 pos, float dmg, bool byBoss, bool special)
     {
-        if (byBoss) Play(special ? hitSpecial : hitPlayer, special ? 1f : 0.8f, special ? 1f : Vary(0.06f));
-        else Play(hitBoss, 0.7f, Vary(0.07f));
+        if (byBoss) Play(special ? hitSpecial : hitPlayer, special ? 0.85f : 0.7f, special ? 1f : Vary(0.05f));
+        else Play(hitBoss, 0.6f, Vary(0.05f));
     }
 
     void OnEnded(EpisodeResult r)
     {
         if (GameFlow.StartScreenOpen) return;
         bool playerWon = r.outcome == "PLAYER_WIN";
-        if (GameFlow.HumanMode) Play(playerWon ? win : lose, 0.7f);
-        else Play(playerWon ? lose : win, 0.45f);   // Watch: the boss's side, quieter
+        if (GameFlow.HumanMode) Play(playerWon ? win : lose, 0.55f);
+        else Play(playerWon ? lose : win, 0.35f);   // Watch: the boss's side, quieter
     }
 
     bool musicStarted;
@@ -172,8 +172,8 @@ public class AudioFX : MonoBehaviour
             h.last = tip;
             h.speed = Mathf.Lerp(h.speed, v, 1f - Mathf.Exp(-18f * dt));
             float k = Mathf.Clamp01(h.speed / 14f);
-            h.src.volume = SfxOn ? 0.05f + 0.4f * k : 0f;
-            h.src.pitch = h.basePitch * (1f + 0.45f * k);
+            h.src.volume = SfxOn ? 0.03f + 0.17f * k : 0f;
+            h.src.pitch = h.basePitch * (1f + 0.3f * k);
         }
     }
 
@@ -195,8 +195,8 @@ public class AudioFX : MonoBehaviour
         var s = boss.currentBossState;
         if (s != lastState)
         {
-            if (s == BossAgent.BossState.Attack) Play(bossSwing, boss.LastAction == 3 ? 0.9f : 0.6f, boss.LastAction == 3 ? 0.8f : Vary(0.05f));
-            else if (s == BossAgent.BossState.Dodge) Play(bossDodge, 0.5f);
+            if (s == BossAgent.BossState.Attack) Play(bossSwing, boss.LastAction == 3 ? 0.55f : 0.38f, boss.LastAction == 3 ? 0.8f : Vary(0.05f));
+            else if (s == BossAgent.BossState.Dodge) Play(bossDodge, 0.4f);
             lastState = s;
         }
         UpdateHums();
@@ -205,16 +205,16 @@ public class AudioFX : MonoBehaviour
         int ps = player.StateIndex;
         if (ps != lastPlayerState)
         {
-            if (ps == 4) Play(dash, 0.5f, Vary(0.05f));
+            if (ps == 4) Play(dash, 0.45f, Vary(0.04f));
             lastPlayerState = ps;
         }
         // Phase changes.
         int ph = boss.currentPhase;
-        if (ph > lastPhase) Play(phaseUp, 0.85f);
+        if (ph > lastPhase) Play(phaseUp, 0.7f);
         lastPhase = ph;
 
         // Music: base always, intensity by phase; quieter behind the start screen.
-        float master = MusicOn ? (GameFlow.StartScreenOpen ? 0.25f : 0.42f) : 0f;
+        float master = MusicOn ? (GameFlow.StartScreenOpen ? 0.22f : 0.34f) : 0f;
         float target = ph == 0 ? 0f : ph == 1 ? 0.55f : 1f;
         highLevel = Mathf.MoveTowards(highLevel, target, Time.unscaledDeltaTime * 0.5f);
         float k = 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime);

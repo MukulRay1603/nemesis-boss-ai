@@ -16,6 +16,11 @@ public class GameFlow : MonoBehaviour
     public static event System.Action ModeChanged;
     public static bool StartScreenOpen { get; private set; }
     public static int ClosedFrame { get; private set; } = -1;
+    /// Start card layout, shared with the study offer card that sits under it.
+    public static float CardScale { get; private set; } = 1f;
+    public static float OfferY { get; private set; } = -250f;
+    RectTransform startCard;
+    const float CardH = 360f, PairGap = 14f;
 
     static GameFlow instance;
     BossAgent boss;
@@ -64,18 +69,19 @@ public class GameFlow : MonoBehaviour
         screen = scrim.AddComponent<CanvasGroup>();
 
         const float W = 620f;
-        var card = UiKit.Card(srt, "StartCard", new Vector2(0.5f, 0.5f), new Vector2(0, 0), new Vector2(W, 360),
+        var card = UiKit.Card(srt, "StartCard", new Vector2(0.5f, 0.5f), new Vector2(0, 0), new Vector2(W, CardH),
                               new Color(0.06f, 0.07f, 0.10f, 0.92f));
+        startCard = (RectTransform)card.parent;
         UiKit.Label(card, "NEMESIS", 56, new Vector2(0, -44), new Vector2(W, 66), TextAlignmentOptions.Center, 30f);
-        UiKit.Label(card, "A boss whose every move is chosen by a PPO policy,", 15, new Vector2(0, -122), new Vector2(W, 22),
+        UiKit.Label(card, "A boss whose every move is chosen by a PPO policy,", 17, new Vector2(0, -120), new Vector2(W, 24),
                     TextAlignmentOptions.Center, 1f, UiKit.Muted);
-        UiKit.Label(card, "running live in Unity through Sentis.", 15, new Vector2(0, -144), new Vector2(W, 22),
+        UiKit.Label(card, "running live in Unity through Sentis.", 17, new Vector2(0, -144), new Vector2(W, 24),
                     TextAlignmentOptions.Center, 1f, UiKit.Muted);
 
         MakeButton(card, "FIGHT", "you vs the AI", new Vector2(W * 0.5f - 230, -196), () => Choose(true), true);
         MakeButton(card, "WATCH", HunterBrain.Active ? "AI vs AI hunter" : "AI vs scripted bot", new Vector2(W * 0.5f + 10, -196), () => Choose(false), false);
 
-        UiKit.Label(card, TouchControls.Active ? "TAP A MODE" : "ENTER  fight        ESC  watch", 11, new Vector2(0, -318), new Vector2(W, 16),
+        UiKit.Label(card, TouchControls.Active ? "TAP A MODE" : "ENTER  fight        ESC  watch", 13, new Vector2(0, -318), new Vector2(W, 18),
                     TextAlignmentOptions.Center, 6f, UiKit.Faint);
         StartScreenOpen = true;
         PlayerController.InputBlocked = true;
@@ -99,7 +105,7 @@ public class GameFlow : MonoBehaviour
         btn.onClick.AddListener(onClick);
         b.parent.gameObject.AddComponent<HoverLift>();
         UiKit.Label(b, title, 26, new Vector2(0, -18), new Vector2(220, 32), TextAlignmentOptions.Center, 14f);
-        UiKit.Label(b, sub, 13, new Vector2(0, -56), new Vector2(220, 20), TextAlignmentOptions.Center, 1f, UiKit.Muted);
+        UiKit.Label(b, sub, 14, new Vector2(0, -56), new Vector2(220, 20), TextAlignmentOptions.Center, 1f, UiKit.Muted);
     }
 
     /// Small, eased scale-up on hover or touch, so the start buttons feel responsive.
@@ -133,6 +139,15 @@ public class GameFlow : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) Choose(true);
             else if (Input.GetKeyDown(KeyCode.Escape)) Choose(false);
         }
+        // Start card (and the study offer under it, when there is one) centred as a pair, scaled to fit.
+        bool offer = Study.OfferOnStart;
+        float pairH = CardH + (offer ? PairGap + Study.OfferH : 0f);
+        float s = UiKit.Fit(620f, pairH);
+        CardScale = s;
+        float top = pairH * 0.5f * s;
+        startCard.localScale = Vector3.one * s;
+        startCard.anchoredPosition = new Vector2(0f, top - CardH * 0.5f * s);
+        OfferY = top - (CardH + PairGap + Study.OfferH * 0.5f) * s;
         screen.alpha = UiKit.Ease(screen.alpha, open ? 1f : 0f, 10f);
         screen.blocksRaycasts = open;
         screen.gameObject.SetActive(open || screen.alpha > 0.01f);

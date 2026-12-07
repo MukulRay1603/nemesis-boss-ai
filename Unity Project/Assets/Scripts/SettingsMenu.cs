@@ -34,6 +34,12 @@ public class SettingsMenu : MonoBehaviour
     CanvasGroup menu;
     bool open;
     TextMeshProUGUI fpsText, hint, autoNote;
+    RectTransform content;
+
+    /// True while the FPS line is on screen (the HUD leaves room for it).
+    public static bool FpsVisible { get; private set; }
+    /// True while the settings menu is open (the HUD fades out behind it).
+    public static bool IsOpen { get; private set; }
     CanvasGroup hintGroup;
     float hintT;
     Segmented quality, camera, mode;
@@ -62,10 +68,13 @@ public class SettingsMenu : MonoBehaviour
         canvas.gameObject.AddComponent<GraphicRaycaster>();
         var rt = (RectTransform)canvas.transform;
 
-        fpsText = UiKit.Label(rt, "", 12, new Vector2(-56, 40), new Vector2(400, 18), TextAlignmentOptions.Right, 3f,
-                              UiKit.Faint, new Vector2(1f, 0f));
-        hint = UiKit.Label(rt, "ESC  settings        TAB  overlay        C  camera        M  music", 12, new Vector2(0, 40),
-                           new Vector2(800, 18), TextAlignmentOptions.Center, 4f, UiKit.Muted, new Vector2(0.5f, 0f));
+        // FPS line: bottom left (the HUD keeps that slot free for it). Key hint: just under the HUD's top cards.
+        fpsText = UiKit.Label(rt, "", 13, new Vector2(28, 28), new Vector2(420, 18), TextAlignmentOptions.Left, 3f,
+                              UiKit.Faint, new Vector2(0f, 0f));
+        fpsText.rectTransform.pivot = new Vector2(0f, 0f);
+        hint = UiKit.Label(rt, "ESC  settings      TAB  overlay      C  camera      M  music", 14, new Vector2(0, -150),
+                           new Vector2(720, 20), TextAlignmentOptions.Center, 3f, UiKit.Muted, new Vector2(0.5f, 1f));
+        hint.rectTransform.pivot = new Vector2(0.5f, 1f);
         hintGroup = hint.gameObject.AddComponent<CanvasGroup>();
 
         // Menu: soft scrim + centred content
@@ -75,11 +84,12 @@ public class SettingsMenu : MonoBehaviour
         mrt.anchorMin = Vector2.zero;
         mrt.anchorMax = Vector2.one;
         mrt.offsetMin = mrt.offsetMax = Vector2.zero;
-        m.GetComponent<Image>().color = new Color(0.04f, 0.05f, 0.08f, 0.68f);
+        m.GetComponent<Image>().color = new Color(0.04f, 0.05f, 0.08f, 0.82f);
         menu = m.AddComponent<CanvasGroup>();
 
         const float W = 640f;
-        var c = UiKit.Group(mrt, "Content", new Vector2(0.5f, 0.5f), new Vector2(0, 95), new Vector2(W, 600));
+        var c = UiKit.Group(mrt, "Content", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(W, 600));
+        content = c;
         UiKit.Label(c, "SETTINGS", 26, Vector2.zero, new Vector2(W, 36), TextAlignmentOptions.Center, 20f);
         UiKit.Pill(c, new Vector2(W * 0.5f - 18, -50), new Vector2(36, 2), UiKit.Faint, "Rule");
 
@@ -89,7 +99,9 @@ public class SettingsMenu : MonoBehaviour
             if (i == 0) QualityPresets.ApplyAuto();
             else QualityPresets.Apply((QualityPresets.Preset)(i - 1), false);
         });
-        autoNote = UiKit.Label(c, "", 12, new Vector2(0, -164), new Vector2(W, 18), TextAlignmentOptions.Center, 1f, UiKit.Faint);
+        autoNote = UiKit.Label(c, "", 13, new Vector2(40, -160), new Vector2(W - 80, 40), TextAlignmentOptions.Top, 1f, UiKit.Faint);
+        autoNote.enableWordWrapping = true;   // the GPU name can be long: wrap to two lines inside the panel
+        autoNote.overflowMode = TextOverflowModes.Ellipsis;
 
         Section(c, "CAMERA", -214);
         camera = MakeSegmented(c, new[] { "Third person", "Broadcast" }, -238, W, i =>
@@ -110,7 +122,7 @@ public class SettingsMenu : MonoBehaviour
         Section(c, "MODE", -480);
         mode = MakeSegmented(c, new[] { "Fight", "Watch" }, -504, W, i => GameFlow.SetMode(i == 0));
 
-        UiKit.Label(c, "ESC  to close", 11, new Vector2(0, -576), new Vector2(W, 16), TextAlignmentOptions.Center, 6f, UiKit.Faint);
+        UiKit.Label(c, "ESC  to close", 13, new Vector2(0, -576), new Vector2(W, 18), TextAlignmentOptions.Center, 6f, UiKit.Faint);
 
         SetOpen(System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-menuPreview") >= 0, true);
         QualityPresets.Changed += Sync;
@@ -131,7 +143,7 @@ public class SettingsMenu : MonoBehaviour
     }
 
     void Section(RectTransform parent, string title, float y) =>
-        UiKit.Label(parent, title, 11, new Vector2(0, y), new Vector2(640, 16), TextAlignmentOptions.Center, 10f, UiKit.Faint);
+        UiKit.Label(parent, title, 13, new Vector2(0, y), new Vector2(640, 18), TextAlignmentOptions.Center, 10f, UiKit.Faint);
 
     Segmented MakeSegmented(RectTransform parent, string[] items, float y, float width, System.Action<int> onPick)
     {
@@ -200,6 +212,7 @@ public class SettingsMenu : MonoBehaviour
     void SetOpen(bool v, bool instant = false)
     {
         open = v;
+        IsOpen = v;
         menu.blocksRaycasts = v;
         menu.interactable = v;
         if (instant) menu.alpha = v ? 1f : 0f;
@@ -219,8 +232,14 @@ public class SettingsMenu : MonoBehaviour
         menu.transform.localScale = Vector3.one * (1f + 0.02f * (1f - menu.alpha));
 
         // Hint: visible for a few seconds after start or after closing the menu.
+        if (GameFlow.StartScreenOpen) hintT = 0f;   // count from when the fight view appears
         hintT += dt;
-        hintGroup.alpha = UiKit.Ease(hintGroup.alpha, !open && hintT < 6f && !TouchControls.Active ? 1f : 0f, 3f);
+        float m = UiKit.Margin;
+        hint.rectTransform.anchoredPosition = new Vector2(0f, -(UiKit.HudTop + 10f));
+        hint.rectTransform.localScale = Vector3.one * Mathf.Min(1f, (UiKit.UnitsWide - 2f * m) / 720f);
+        fpsText.rectTransform.anchoredPosition = new Vector2(m, m);
+        content.localScale = Vector3.one * UiKit.Fit(660f, 620f);
+        hintGroup.alpha = UiKit.Ease(hintGroup.alpha, !open && !GameFlow.StartScreenOpen && hintT < 6f && !TouchControls.Active ? 1f : 0f, 3f);
 
         foreach (var seg in new[] { quality, camera, mode })
         {
@@ -234,7 +253,7 @@ public class SettingsMenu : MonoBehaviour
                 seg.labels[i].color = Color.Lerp(seg.labels[i].color, i == seg.selected ? UiKit.Text : UiKit.Faint,
                                                  1f - Mathf.Exp(-12f * dt));
         }
-        foreach (var s in new[] { overlaySwitch, fpsSwitch })
+        foreach (var s in new[] { overlaySwitch, fpsSwitch, musicSwitch, sfxSwitch })
         {
             s.t = UiKit.Ease(s.t, s.on ? 1f : 0f, 14f);
             var p = s.knob.anchoredPosition;
@@ -252,5 +271,6 @@ public class SettingsMenu : MonoBehaviour
             fpsText.text = $"{fps:0} FPS   ·   {1000f / Mathf.Max(fps, 1f):0.0} MS   ·   {QualityPresets.Current.ToString().ToUpperInvariant()}";
         }
         fpsText.gameObject.SetActive(showFps);
+        FpsVisible = showFps;
     }
 }

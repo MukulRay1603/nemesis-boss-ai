@@ -10,17 +10,17 @@ public static class UiKit
 {
     // Palette
     public static readonly Color Text = new Color(0.97f, 0.97f, 0.98f, 1f);
-    public static readonly Color Muted = new Color(0.97f, 0.97f, 0.98f, 0.62f);
-    public static readonly Color Faint = new Color(0.97f, 0.97f, 0.98f, 0.38f);
+    public static readonly Color Muted = new Color(0.97f, 0.97f, 0.98f, 0.74f);
+    public static readonly Color Faint = new Color(0.97f, 0.97f, 0.98f, 0.52f);
     public static readonly Color Track = new Color(1f, 1f, 1f, 0.16f);
 
     // One colour per action, used everywhere the actions appear (rows, mix bars, legend).
     public static readonly Color[] Action =
     {
-        new Color(0.62f, 0.65f, 0.72f),   // idle: cool grey
-        new Color(0.98f, 0.97f, 0.95f),   // attack: warm white
-        new Color(0.52f, 0.84f, 1.00f),   // dodge: sky
-        new Color(0.80f, 0.62f, 1.00f),   // special: lilac
+        new Color(0.60f, 0.64f, 0.72f),   // wait: cool grey
+        new Color(1.00f, 0.66f, 0.38f),   // attack: amber
+        new Color(0.45f, 0.82f, 1.00f),   // dodge: sky
+        new Color(0.80f, 0.58f, 1.00f),   // special: violet
     };
 
     // Boss phase tints, softened
@@ -146,11 +146,61 @@ public static class UiKit
         c.sortingOrder = order;
         var s = go.AddComponent<CanvasScaler>();
         s.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        // Phones and tablets: a smaller reference makes every HUD element about 1.3x larger on screen.
-        s.referenceResolution = Application.isMobilePlatform ? new Vector2(1500, 844) : new Vector2(1920, 1080);
         s.matchWidthOrHeight = 1f;
+        go.AddComponent<AdaptiveScale>().scaler = s;
         return c;
     }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")] static extern float NemesisPixelRatio();
+#else
+    static float NemesisPixelRatio() => 1f;
+#endif
+
+    /// Device pixels per CSS pixel (1 outside the browser).
+    public static float PixelRatio
+    {
+        get { try { float r = NemesisPixelRatio(); return r > 0.5f && r < 5f ? r : 1f; } catch (System.Exception) { return 1f; } }
+    }
+
+    /// True on phones and tablets (touch controls on, or a mobile platform).
+    public static bool Compact => TouchControls.Active || Application.isMobilePlatform;
+
+    /// Height of the canvas in UI units. One unit is one CSS pixel (one screen pixel outside the
+    /// browser), like a web page, so text has the same physical size whatever the canvas size:
+    /// the game embedded in a page (about 550 px tall), a laptop window, fullscreen or a phone.
+    /// Clamped to 480..1080 units: tiny canvases shrink the UI a little, very tall ones enlarge it.
+    /// Layouts read UnitsHigh / UnitsWide and pick what fits instead of shrinking everything.
+    public static float UnitsHigh { get; private set; } = 1080f;
+
+    /// Bottom edge, in units from the top of the screen, of the HUD's top cards (versus card and,
+    /// when shown, the boss strip). Set by BossDebugOverlay; other UI places itself below it.
+    public static float HudTop = 150f;
+
+    public class AdaptiveScale : MonoBehaviour
+    {
+        public CanvasScaler scaler;
+        int w, h;
+        void Update()
+        {
+            if (Screen.width == w && Screen.height == h) return;
+            w = Screen.width; h = Screen.height;
+            float cssH = h / PixelRatio;
+            UnitsHigh = Mathf.Clamp(cssH, 480f, 1080f);
+            // Matching height: the canvas is exactly UnitsHigh units tall.
+            scaler.referenceResolution = new Vector2(UnitsHigh * 16f / 9f, UnitsHigh);
+        }
+    }
+
+    /// Canvas width in UI units for the current screen.
+    public static float UnitsWide => UnitsHigh * Screen.width / Mathf.Max(1f, Screen.height);
+
+    /// Screen-edge margin in units: tighter on small canvases.
+    public static float Margin => UnitsHigh < 700f ? 16f : 28f;
+
+    /// Scale that fits a box of (w, h) units inside the screen with a margin, never above 1.
+    public static float Fit(float w, float h, float margin = 16f) =>
+        Mathf.Min(1f, (UnitsWide - 2f * margin) / w, (UnitsHigh - 2f * margin) / h);
 
     public static RectTransform Group(Transform parent, string name, Vector2 anchor, Vector2 pos, Vector2 size)
     {

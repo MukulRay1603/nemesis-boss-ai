@@ -4,7 +4,7 @@ Unity Project/Assets/Resources/Audio/. Deterministic: the same seed gives the sa
 
     python tools/make_audio.py
 
-Sounds (mono, 44.1 kHz), energy-blade style:
+Sounds (mono, 44.1 kHz), soft energy-blade style (sines and filtered noise, low-passed):
     boss_windup, boss_windup_special, boss_swing, boss_dodge, hit_player, hit_special,
     player_swing, hit_boss, dash, phase_up, win, lose, ui_click,
     blade_hum (2 s seamless loop; the game bends its pitch and volume with blade speed)
@@ -92,16 +92,6 @@ def saw(freq, n, harmonics=24):
     return out * (2 / np.pi)
 
 
-def square(freq, n, harmonics=15):
-    t = np.arange(n) / SR
-    out = np.zeros(n)
-    for h in range(1, 2 * harmonics, 2):
-        if freq * h > SR / 2 - 1000:
-            break
-        out += np.sin(2 * np.pi * freq * h * t) / h
-    return out * (4 / np.pi)
-
-
 def norm(x, peak=0.9):
     m = np.max(np.abs(x)) or 1.0
     return x / m * peak
@@ -135,8 +125,8 @@ def write(name, x, stereo=None, fade_in=True):
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name + ".wav")
     if stereo is None:
-        if fade_in:                              # 2 ms fade-in: no click at the first sample (not for loops)
-            k = int(0.002 * SR)
+        if fade_in:                              # 3 ms fade-in: no click at the first sample (not for loops)
+            k = int(0.003 * SR)
             x = x.copy(); x[:k] *= np.linspace(0, 1, k)
         data = (np.clip(x, -1, 1) * 32767).astype(np.int16)
         ch = 1
@@ -179,141 +169,117 @@ def whoosh(dur, f0, f1, peak_at=0.4, level=0.7):
     k = np.linspace(0, 1, n)
     e = np.where(k < peak_at, (k / peak_at) ** 2, ((1 - k) / (1 - peak_at)) ** 1.5)
     x = sweep_filter(noise(n), f0, f1, "low") * e
-    x = bp(x, 150, 7000)
+    x = lp(bp(x, 150, 4000), 3500)
     return fade_tail(norm(x, level))
 
 
-def impact(dur, body_hz, crunch=0.5, level=0.9, ring_hz=None):
-    n = int(dur * SR)
-    t = t_axis(dur)
-    thump = np.sin(2 * np.pi * np.cumsum(body_hz * (1 + 2.5 * np.exp(-t / 0.02))) / SR) * exp_env(n, 0.09)
-    snap = hp(noise(n), 1500) * exp_env(n, 0.012)
-    grit = bp(noise(n), 400, 2500) * exp_env(n, 0.05) * crunch
-    x = 1.0 * thump + 0.5 * snap + grit
-    if ring_hz:
-        ring = sum(np.sin(2 * np.pi * ring_hz * m * t) / (i + 1) for i, m in enumerate((1, 2.76, 5.4)))
-        x += 0.35 * ring * exp_env(n, 0.35)
-    return fade_tail(norm(soft_clip(reverb(x, 0.18), 1.6), level))
-
-
-def slash():
-    dur = 0.32
-    n = int(dur * SR)
-    t = t_axis(dur)
-    zing = sine_sweep(dur, 2400, 900, 0.5) * exp_env(n, 0.07)
-    shimmer = bp(noise(n), 3000, 9000) * exp_env(n, 0.04)
-    thump = np.sin(2 * np.pi * 140 * t) * exp_env(n, 0.04)
-    return fade_tail(norm(reverb(0.6 * zing + 0.5 * shimmer + 0.6 * thump, 0.2), 0.8))
-
-
 def phase_up():
-    dur = 1.6
+    """A deep, soft swell: low sine boom, an airy riser and a warm sine chord, no distortion."""
+    dur = 1.8
     n = int(dur * SR)
     t = t_axis(dur)
-    boom = np.sin(2 * np.pi * np.cumsum(38 + 60 * np.exp(-t / 0.08)) / SR) * exp_env(n, 0.5)
-    riser = sweep_filter(noise(n), 200, 6000, "low") * np.clip(1 - t / dur, 0, 1) ** 0.5 * exp_env(n, 0.6)
-    chord = sum(saw(f, n, 12) for f in (73.4, 87.3, 110.0)) * exp_env(n, 0.7)
-    x = boom + 0.35 * riser + 0.25 * lp(chord, 900)
-    return fade_tail(norm(soft_clip(reverb(x, 0.35, 0.6), 1.3), 0.9), 60)
+    boom = np.sin(2 * np.pi * np.cumsum(42 + 30 * np.exp(-t / 0.1)) / SR) * env_ad(n, 0.02, 1) * exp_env(n, 0.55)
+    riser = lp(sweep_filter(noise(n), 200, 2200, "low"), 2500) * np.sin(np.pi * np.clip(t / dur, 0, 1)) ** 2
+    chord = sum(np.sin(2 * np.pi * f * t) + 0.25 * np.sin(4 * np.pi * f * t) for f in (146.8, 174.6, 220.0))
+    chord *= env_ad(n, 0.25, 1) * exp_env(n, 0.9)
+    x = boom + 0.12 * riser + 0.18 * chord
+    return fade_tail(norm(lp(reverb(x, 0.35, 0.6), 4000), 0.7), 80)
 
 
-def sting(freqs, step, dur_each, decay=0.6, level=0.8):
+def sting(freqs, step, dur_each, decay=0.6, level=0.6):
+    """Soft bell-like notes: a sine with a quiet octave and a gentle attack."""
     total = step * (len(freqs) - 1) + dur_each
     n = int(total * SR)
     x = np.zeros(n)
     for i, f in enumerate(freqs):
         m = int(dur_each * SR)
-        s = (saw(f, m, 10) * 0.4 + np.sin(2 * np.pi * f * np.arange(m) / SR)) * env_ad(m, 0.01, 1) * exp_env(m, decay)
+        tt = np.arange(m) / SR
+        s = (np.sin(2 * np.pi * f * tt) + 0.2 * np.sin(4 * np.pi * f * tt) + 0.06 * np.sin(6 * np.pi * f * tt))
+        s *= env_ad(m, 0.012, 1) * exp_env(m, decay)
         o = int(i * step * SR)
-        x[o:o + m] += lp(s, 3000)
-    return fade_tail(norm(reverb(x, 0.35, 0.6), level), 80)
+        x[o:o + m] += s
+    return fade_tail(norm(lp(reverb(x, 0.35, 0.6), 3000), level), 80)
 
 
 def ui_click():
-    dur = 0.06
+    dur = 0.07
     n = int(dur * SR)
-    x = np.sin(2 * np.pi * 1800 * t_axis(dur)) * exp_env(n, 0.012)
-    return fade_tail(norm(x, 0.5), 5)
+    x = np.sin(2 * np.pi * 900 * t_axis(dur)) * env_ad(n, 0.003, 1) * exp_env(n, 0.018)
+    return fade_tail(norm(x, 0.3), 5)
 
 
-# ── energy blade (3.1 sound pass: Ray asked for "slash, light saber", not "bonk") ──
-def blade_tone(f_curve, n, buzz=0.35):
-    """Humming energy blade: a low fundamental with a detuned twin, odd harmonics and a soft
-    buzz, its pitch following f_curve (Hz per sample)."""
+# ── energy blade, soft pass (Ray: "too harsh, make them soft and professional") ──
+# Pure sines and filtered noise only, everything low-passed under ~5 kHz, attacks of a few ms,
+# no square buzz and no crackle. Still reads as a humming energy blade, just rounder.
+def soft_tone(f_curve, n):
+    """A warm hum: sine fundamental, a slightly detuned twin and two quiet harmonics."""
     ph = 2 * np.pi * np.cumsum(f_curve) / SR
-    x = np.sin(ph) + 0.6 * np.sin(ph * 1.007) + 0.35 * np.sin(3 * ph) + 0.18 * np.sin(5 * ph)
-    b = np.sign(np.sin(ph * 2.0)) * buzz                       # square-ish buzz an octave up
-    x = x + lp(b, 1800)
-    flutter = 1 + 0.12 * np.sin(2 * np.pi * 31 * np.arange(n) / SR) + 0.05 * noise(n).cumsum() / np.sqrt(n)
-    return x * flutter
+    x = np.sin(ph) + 0.5 * np.sin(ph * 1.006) + 0.22 * np.sin(2 * ph) + 0.08 * np.sin(3 * ph)
+    x *= 1 + 0.06 * np.sin(2 * np.pi * 5.5 * np.arange(n) / SR)
+    return lp(x, 1400)
 
 
 def blade_hum():
-    """Seamless 2 s loop of the idle blade hum (pitch and volume are moved in game by blade speed)."""
+    """Seamless 2 s loop of the idle hum (pitch and volume are moved in game by blade speed)."""
     dur = 2.0; n = int(dur * SR)
-    f = np.full(n, 92.5)                                       # integer cycles per loop: 185 cycles in 2 s
-    ph = 2 * np.pi * np.cumsum(f) / SR
-    x = np.sin(ph) + 0.5 * np.sin(ph * 2) * 0.4 + 0.3 * np.sin(3 * ph) + 0.15 * np.sin(5 * ph)
-    x += 0.25 * np.sin(2 * np.pi * 93.0 * np.arange(n) / SR)  # 186 cycles: slow beating, still seamless
-    x *= 1 + 0.08 * np.sin(2 * np.pi * 4.0 * np.arange(n) / SR)
-    x = lp(np.tile(x, 2), 2500)[n:]                            # filter over two copies: loop stays seamless
-    return norm(x, 0.6)
+    t = np.arange(n) / SR
+    x = np.sin(2 * np.pi * 92.5 * t) + 0.25 * np.sin(2 * np.pi * 185.0 * t)   # whole cycles per loop
+    x += 0.4 * np.sin(2 * np.pi * 93.0 * t)                                   # slow beating, seamless
+    x *= 1 + 0.05 * np.sin(2 * np.pi * 2.0 * t)
+    x = lp(np.tile(x, 2), 800)[n:]                                            # filter over two copies
+    return norm(x, 0.5)
 
 
-def blade_swing(dur, f_lo, f_hi, level, air=0.35):
-    """A swing: the hum swells and bends up then down (as if passing the ear), with a little air."""
+def blade_swing(dur, f_lo, f_hi, level, air=0.5):
+    """A swing: an airy band-passed whoosh moving past the ear, with the hum bending under it."""
     n = int(dur * SR)
     k = np.linspace(0, 1, n)
+    amp = np.sin(np.pi * np.clip(k / 0.92, 0, 1)) ** 2
     bend = np.sin(np.pi * np.clip(k / 0.85, 0, 1)) ** 1.3
-    f = f_lo + (f_hi - f_lo) * bend
-    amp = (np.sin(np.pi * np.clip(k / 0.9, 0, 1)) ** 1.6)
-    x = blade_tone(f, n) * amp
-    whoosh_ = sweep_filter(noise(n), 600, 5000, "low") * amp * air
-    x = reverb(x + bp(whoosh_, 300, 6000), 0.15, 0.4)
-    return fade_tail(norm(x, level), 20)
-
-
-def crackle(n, density=0.004, lo=1800, hi=9000):
-    """Sparse random spikes through a band-pass: an electric sizzle."""
-    s = (rng.random(n) < density) * rng.standard_normal(n) * 2.5
-    s += noise(n) * 0.4
-    return lp(bp(s, lo, hi), 7000)
+    hum = soft_tone(f_lo + (f_hi - f_lo) * bend, n) * amp
+    nz = noise(n)
+    whoosh_ = sweep_filter(nz, 500, 2600, "low") * amp
+    whoosh_ = hp(whoosh_, 220)
+    x = reverb(0.7 * hum + air * whoosh_, 0.2, 0.45)
+    return fade_tail(norm(lp(x, 4500), level), 25)
 
 
 def blade_hit(dur, level, heavy=False):
-    """Blade meets body: a hot sizzle with a pitch-dropping zap, no thump."""
+    """Blade meets body: a soft energy cut. A falling filtered-noise sweep, a gentle low thum
+    and the hum dropping in pitch; the special adds a slow shimmer and a deeper swell."""
     n = int(dur * SR)
     t = t_axis(dur)
-    zap = blade_tone(np.linspace(240 if heavy else 320, 70, n) ** 1.0, n, buzz=0.6) * exp_env(n, 0.12 if heavy else 0.07)
-    sizzle = crackle(n, 0.01 if heavy else 0.006) * exp_env(n, 0.25 if heavy else 0.12)
-    flash = hp(noise(n), 3000) * exp_env(n, 0.01)
-    x = 1.1 * zap + 0.6 * sizzle + 0.3 * flash
-    if heavy:   # clash: bright metallic partials and a longer crackling tail
-        ring = sum(np.sin(2 * np.pi * f * t) * a for f, a in ((523, 1), (1187, 0.6), (2290, 0.4)))
-        x += 0.35 * ring * exp_env(n, 0.3) + 0.5 * crackle(n, 0.003, 800, 5000) * exp_env(n, 0.5)
-    return fade_tail(norm(soft_clip(reverb(x, 0.22, 0.5), 1.3), level), 40)
+    att = np.minimum(1.0, t / 0.004)                           # 4 ms attack
+    cut = sweep_filter(noise(n), 3500, 500, "low", 32) * exp_env(n, 0.07 if not heavy else 0.11)
+    thum = np.sin(2 * np.pi * np.cumsum(np.linspace(180, 90, n)) / SR) * exp_env(n, 0.10 if not heavy else 0.16)
+    zap = soft_tone(np.linspace(260 if not heavy else 200, 85, n), n) * exp_env(n, 0.08 if not heavy else 0.14)
+    x = 0.45 * cut + 0.8 * thum + 0.5 * zap
+    if heavy:
+        shimmer = sum(np.sin(2 * np.pi * f * t) * a for f, a in ((587.3, 1.0), (880.0, 0.6), (1174.7, 0.35)))
+        swell = np.sin(2 * np.pi * 58 * t) * env_ad(n, 0.02, 1) * exp_env(n, 0.3)
+        x += 0.12 * shimmer * env_ad(n, 0.02, 1) * exp_env(n, 0.35) + 0.5 * swell
+    x *= att
+    return fade_tail(norm(lp(reverb(x, 0.28, 0.5), 5000), level), 40)
 
 
 def blade_windup(special):
-    """Wind-up: the blade charges, its hum rising and trembling; the special adds a crackling surge."""
+    """Wind-up: a soft rising hum with a little air; the special is deeper with a slow tremolo."""
     dur = 0.5; n = int(dur * SR)
     k = np.linspace(0, 1, n)
-    f = (70 if special else 95) + (90 if special else 70) * k ** 1.7
-    trem = 1 + (0.35 if special else 0.15) * np.sin(2 * np.pi * (8 + 22 * k) * t_axis(dur))
-    x = blade_tone(f, n, buzz=0.5 if special else 0.3) * trem * k ** 1.2
-    if special:
-        x += 0.4 * crackle(n, 0.004 + 0.01 * k.mean()) * k ** 2
-    return fade_tail(norm(reverb(x, 0.15), 0.7 if special else 0.6), 15)
+    f = (68 if special else 100) + (70 if special else 80) * k ** 1.7
+    trem = 1 + (0.25 if special else 0.08) * np.sin(2 * np.pi * (6 if special else 9) * t_axis(dur))
+    x = soft_tone(f, n) * trem * k ** 1.4
+    x += 0.25 * lp(sweep_filter(noise(n), 300, 1800, "low"), 2000) * k ** 2
+    return fade_tail(norm(lp(reverb(x, 0.18), 3000), 0.55 if special else 0.45), 15)
 
 
 def dash_whoosh():
-    """Dash: a quick airy rush with a faint blade trail."""
+    """Dash: a quick, soft rush of air."""
     n = int(0.28 * SR)
     k = np.linspace(0, 1, n)
     amp = np.sin(np.pi * k) ** 2
-    air = bp(sweep_filter(noise(n), 1200, 7000, "low"), 400, 9000) * amp
-    trail = blade_tone(np.linspace(150, 210, n), n, 0.2) * amp * 0.25
-    return fade_tail(norm(air + trail, 0.5), 15)
+    air = hp(lp(sweep_filter(noise(n), 800, 3500, "low"), 4000), 250) * amp
+    return fade_tail(norm(air, 0.35), 15)
 
 
 # ── music ────────────────────────────────────────────────────────────────
@@ -346,19 +312,19 @@ def loop_reverb(x, mix, decay):
 def kick(level=1.0):
     d = 0.35; n = int(d * SR); t = t_axis(d)
     x = np.sin(2 * np.pi * np.cumsum(45 + 110 * np.exp(-t / 0.03)) / SR) * exp_env(n, 0.12)
-    x += 0.3 * hp(noise(n), 2000) * exp_env(n, 0.004)
+    x += 0.08 * bp(noise(n), 1500, 4000) * exp_env(n, 0.004)
     return soft_clip(x, 1.5) * level
 
 
 def snare(level=1.0):
     d = 0.25; n = int(d * SR); t = t_axis(d)
-    x = bp(noise(n), 900, 7000) * exp_env(n, 0.06) + 0.5 * np.sin(2 * np.pi * 185 * t) * exp_env(n, 0.05)
+    x = bp(noise(n), 700, 4000) * exp_env(n, 0.05) * 0.7 + 0.5 * np.sin(2 * np.pi * 185 * t) * exp_env(n, 0.05)
     return x * level
 
 
 def hat(level=1.0, open_=False):
     d = 0.2 if open_ else 0.05; n = int(d * SR)
-    return hp(noise(n), 7000) * exp_env(n, 0.06 if open_ else 0.012) * level
+    return bp(noise(n), 5000, 9000) * exp_env(n, 0.05 if open_ else 0.010) * level * 0.5
 
 
 def music_base():
@@ -389,8 +355,9 @@ def music_base():
             h = hat(0.06 if e % 2 else 0.1)
             place(L if e % 2 else R, h, b * bar + e * BEAT / 2)
     L = loop_reverb(L, 0.22, 0.55); R = loop_reverb(R, 0.22, 0.55)
+    L = lp(np.tile(L, 2), 9000)[N:]; R = lp(np.tile(R, 2), 9000)[N:]      # soft top end, seam-safe
     peak = max(np.max(np.abs(L)), np.max(np.abs(R)))
-    return L / peak * 0.8, R / peak * 0.8
+    return L / peak * 0.7, R / peak * 0.7
 
 
 def music_intensity():
@@ -400,9 +367,9 @@ def music_intensity():
         ci = (b // 2) % 4
         # driving drums: four on the floor, snare on 2 and 4, sixteenth hats, toms on the last bar of 4
         for beat in range(4):
-            k = kick(0.9); place(L, k, b * bar + beat * BEAT); place(R, k, b * bar + beat * BEAT)
+            k = kick(0.75); place(L, k, b * bar + beat * BEAT); place(R, k, b * bar + beat * BEAT)
         for beat in (1, 3):
-            s = snare(0.6); place(L, s, b * bar + beat * BEAT); place(R, s, b * bar + beat * BEAT)
+            s = snare(0.45); place(L, s, b * bar + beat * BEAT); place(R, s, b * bar + beat * BEAT)
         for e in range(16):
             h = hat(0.12 if e % 4 == 2 else 0.07, open_=(e % 8 == 6))
             place(L if e % 2 else R, h, b * bar + e * BEAT / 4)
@@ -416,28 +383,29 @@ def music_intensity():
         for e in range(16):
             d = BEAT / 4; k = int(d * SR)
             f = arp[e % 4] * (2 if e % 8 == 7 else 1)
-            p = lp(square(f, k, 9), 2600) * exp_env(k, 0.05) * 0.16
+            p = lp(saw(f, k, 6), 1600) * env_ad(k, 0.004, 1) * exp_env(k, 0.05) * 0.14
             pan = 0.5 + 0.35 * np.sin(e * 0.8)
             place(L, p * (1 - pan) * 2, b * bar + e * d); place(R, p * pan * 2, b * bar + e * d)
     L = loop_reverb(L, 0.18, 0.5); R = loop_reverb(R, 0.18, 0.5)
+    L = lp(np.tile(L, 2), 8000)[N:]; R = lp(np.tile(R, 2), 8000)[N:]
     peak = max(np.max(np.abs(L)), np.max(np.abs(R)))
-    return soft_clip(L / peak, 1.2) * 0.75, soft_clip(R / peak, 1.2) * 0.75
+    return L / peak * 0.65, R / peak * 0.65
 
 
 def main():
     write("boss_windup", blade_windup(False))
     write("boss_windup_special", blade_windup(True))
-    write("boss_swing", blade_swing(0.38, 95, 165, 0.8))
-    write("boss_dodge", whoosh(0.35, 250, 2000, 0.5, 0.45))
-    write("hit_player", blade_hit(0.5, 0.8))
-    write("hit_special", blade_hit(1.0, 0.95, heavy=True))
-    write("player_swing", blade_swing(0.3, 120, 210, 0.65))
-    write("hit_boss", blade_hit(0.4, 0.7))
+    write("boss_swing", blade_swing(0.38, 95, 150, 0.6))
+    write("boss_dodge", whoosh(0.35, 250, 1800, 0.5, 0.35))
+    write("hit_player", blade_hit(0.5, 0.65))
+    write("hit_special", blade_hit(1.0, 0.75, heavy=True))
+    write("player_swing", blade_swing(0.3, 120, 190, 0.5))
+    write("hit_boss", blade_hit(0.4, 0.55))
     write("dash", dash_whoosh())
     write("blade_hum", blade_hum(), fade_in=False)
     write("phase_up", phase_up())
-    write("win", sting([293.66, 369.99, 440.0, 587.33], 0.12, 1.4, 0.7))      # D major, rising
-    write("lose", sting([440.0, 349.23, 293.66, 220.0], 0.18, 1.6, 0.8))      # falling D minor
+    write("win", sting([293.66, 369.99, 440.0, 587.33], 0.12, 1.4, 0.7, 0.55))  # D major, rising
+    write("lose", sting([440.0, 349.23, 293.66, 220.0], 0.18, 1.6, 0.8, 0.55))  # falling D minor
     write("ui_click", ui_click())
     write("music_base", *music_base())
     write("music_intensity", *music_intensity())

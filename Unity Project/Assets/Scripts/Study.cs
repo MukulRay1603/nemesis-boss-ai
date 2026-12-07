@@ -56,6 +56,10 @@ public class Study : MonoBehaviour
     public static Study Instance { get; private set; }
     public static bool Joined => Instance != null && Instance.decision == "join";
     public static bool SurveyOpen => Instance != null && Instance.surveyOpen;
+    /// True when the study offer card sits under the start card (GameFlow lays the pair out together).
+    public static bool OfferOnStart => Instance != null && Instance.offerRoot != null;
+    public const float OfferH = 104f;
+    RectTransform offerRoot, surveyRoot;
 
     string url, decision, sid, arm, forcedArm;
     int fights;
@@ -299,24 +303,26 @@ public class Study : MonoBehaviour
 
         // Offer, under the start card while the start screen is open.
         const float W = 620f;
-        var offer = UiKit.Card(rt, "StudyOffer", new Vector2(0.5f, 0.5f), new Vector2(0, -270), new Vector2(W, 96),
+        // Rows: title, status and buttons on top; two lines of text below, clear of the buttons.
+        var offer = UiKit.Card(rt, "StudyOffer", new Vector2(0.5f, 0.5f), new Vector2(0, -250), new Vector2(W, OfferH),
                                new Color(0.06f, 0.07f, 0.10f, 0.92f));
-        offerGroup = offer.parent.gameObject.AddComponent<CanvasGroup>();
-        UiKit.Label(offer, "HELP TEST THIS BOSS", 13, new Vector2(24, -16), new Vector2(300, 18), TextAlignmentOptions.Left, 6f);
-        UiKit.Label(offer, "Send anonymous fight results and answer two quick questions.", 13,
-                    new Vector2(24, -40), new Vector2(380, 18), TextAlignmentOptions.Left, 0f, UiKit.Muted);
-        UiKit.Label(offer, "You may get one of two boss versions. No names or IPs stored.", 13,
-                    new Vector2(24, -60), new Vector2(380, 18), TextAlignmentOptions.Left, 0f, UiKit.Muted);
-        offerStatus = UiKit.Label(offer, "", 12, new Vector2(W - 24, -76), new Vector2(200, 16),
-                                  TextAlignmentOptions.Right, 3f, UiKit.Faint, new Vector2(0, 1));
-        offerStatus.rectTransform.pivot = new Vector2(1, 1);
-        SmallButton(offer, "JOIN", new Vector2(W - 196, -18), () => Decide(true), true);
-        SmallButton(offer, "NO THANKS", new Vector2(W - 104, -18), () => Decide(false), false);
+        offerRoot = (RectTransform)offer.parent;
+        offerGroup = offerRoot.gameObject.AddComponent<CanvasGroup>();
+        UiKit.Label(offer, "HELP TEST THIS BOSS", 15, new Vector2(24, -14), new Vector2(220, 34), TextAlignmentOptions.MidlineLeft, 6f);
+        offerStatus = UiKit.Label(offer, "", 13, new Vector2(250, -14), new Vector2(W - 196 - 12 - 250, 34),
+                                  TextAlignmentOptions.MidlineLeft, 3f, UiKit.Faint);
+        SmallButton(offer, "JOIN", new Vector2(W - 196, -14), () => Decide(true), true);
+        SmallButton(offer, "NO THANKS", new Vector2(W - 104, -14), () => Decide(false), false);
+        UiKit.Label(offer, "Send anonymous fight results and answer two quick questions.", 14,
+                    new Vector2(24, -56), new Vector2(W - 48, 20), TextAlignmentOptions.Left, 0f, UiKit.Muted);
+        UiKit.Label(offer, "You may get one of two boss versions. No names or IPs stored.", 14,
+                    new Vector2(24, -76), new Vector2(W - 48, 20), TextAlignmentOptions.Left, 0f, UiKit.Muted);
 
         // Survey, centred, shown between fights.
         var s = UiKit.Card(rt, "StudySurvey", new Vector2(0.5f, 0.5f), new Vector2(0, 0), new Vector2(W, 300),
                            new Color(0.06f, 0.07f, 0.10f, 0.95f));
-        surveyGroup = s.parent.gameObject.AddComponent<CanvasGroup>();
+        surveyRoot = (RectTransform)s.parent;
+        surveyGroup = surveyRoot.gameObject.AddComponent<CanvasGroup>();
         UiKit.Label(s, "TWO QUICK QUESTIONS", 20, new Vector2(0, -26), new Vector2(W, 28), TextAlignmentOptions.Center, 10f);
         Question(s, 0, "Did that fight feel fair?", "not at all", "completely", -78);
         Question(s, 1, "Would you fight this boss again?", "no", "right now", -158);
@@ -339,8 +345,8 @@ public class Study : MonoBehaviour
             b.parent.gameObject.AddComponent<Button>().onClick.AddListener(() => Answer(qi, v));
             UiKit.Label(b, v.ToString(), 16, new Vector2(0, -6), new Vector2(40, 22), TextAlignmentOptions.Center);
         }
-        UiKit.Label(s, lo, 11, new Vector2(80, y - 40), new Vector2(104, 16), TextAlignmentOptions.Right, 1f, UiKit.Faint);
-        UiKit.Label(s, hi, 11, new Vector2(446, y - 40), new Vector2(110, 16), TextAlignmentOptions.Left, 1f, UiKit.Faint);
+        UiKit.Label(s, lo, 13, new Vector2(80, y - 40), new Vector2(104, 16), TextAlignmentOptions.Right, 1f, UiKit.Faint);
+        UiKit.Label(s, hi, 13, new Vector2(446, y - 40), new Vector2(110, 16), TextAlignmentOptions.Left, 1f, UiKit.Faint);
     }
 
     void SmallButton(RectTransform parent, string label, Vector2 pos, UnityEngine.Events.UnityAction onClick, bool primary)
@@ -352,7 +358,7 @@ public class Study : MonoBehaviour
         var btn = b.parent.gameObject.AddComponent<Button>();
         btn.targetGraphic = fill;
         btn.onClick.AddListener(onClick);
-        UiKit.Label(b, label, 12, new Vector2(0, -9), new Vector2(80, 16), TextAlignmentOptions.Center, 4f);
+        UiKit.Label(b, label, 13, new Vector2(0, -9), new Vector2(80, 16), TextAlignmentOptions.Center, 4f);
     }
 
     void Answer(int q, int v)
@@ -400,6 +406,9 @@ public class Study : MonoBehaviour
     void Update()
     {
         bool showOffer = GameFlow.StartScreenOpen && !surveyOpen;
+        offerRoot.localScale = Vector3.one * GameFlow.CardScale;
+        offerRoot.anchoredPosition = new Vector2(0f, GameFlow.OfferY);
+        surveyRoot.localScale = Vector3.one * UiKit.Fit(620f, 300f);
         offerGroup.alpha = Mathf.Lerp(offerGroup.alpha, showOffer ? 1f : 0f, 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime));
         offerGroup.blocksRaycasts = showOffer;
         offerStatus.text = decision == "join" ? "JOINED" : decision == "decline" ? "NOT JOINED" : "";

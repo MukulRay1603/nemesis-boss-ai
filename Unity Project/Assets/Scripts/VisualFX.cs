@@ -44,6 +44,10 @@ public class VisualFX : MonoBehaviour
     readonly List<GameObject> pillars = new List<GameObject>();
     readonly List<Light> pillarLights = new List<Light>();
     ParticleSystem sparks;
+    ParticleSystem motes, dust;                 // ambient floating motes; dust puffs on dashes and dodges
+    Transform bossGlow, playerGlow;             // soft coloured light pools on the floor under each fighter
+    Material bossGlowMat, playerGlowMat;
+    float dustCooldown;
 
     float bossFlash, playerFlash, hurtPulse, phasePulse, chromaPulse;
     int lastPhase;
@@ -101,6 +105,7 @@ public class VisualFX : MonoBehaviour
         SetupFighters();
         SetupRingsAndTrails();
         SetupSparks();
+        SetupAmbience();
 
         CombatEvents.Hit += OnHit;
         EpisodeStats.Ended += OnEnded;
@@ -373,6 +378,102 @@ public class VisualFX : MonoBehaviour
         sparks.Play();
     }
 
+    // Detail pass: drifting motes catch the phase colour, light pools ground the fighters,
+    // and dashes and dodges kick up a little dust. All scale with the effects tier.
+    void SetupAmbience()
+    {
+        motes = NewSoftParticles("Motes", 260);
+        var main = motes.main;
+        main.loop = true;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(6f, 10f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.25f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.08f);
+        main.gravityModifier = -0.004f;
+        var shape = motes.shape;
+        shape.shapeType = ParticleSystemShapeType.Box;
+        shape.scale = new Vector3(18f, 4f, 18f);
+        shape.position = new Vector3(0f, 2.2f, 0f);
+        var noiseM = motes.noise;
+        noiseM.enabled = true;
+        noiseM.strength = 0.25f;
+        noiseM.frequency = 0.2f;
+        var col = motes.colorOverLifetime;
+        col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+                  new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(0.5f, 0.3f), new GradientAlphaKey(0.5f, 0.7f), new GradientAlphaKey(0, 1) });
+        col.color = g;
+        motes.Play();
+
+        dust = NewSoftParticles("Dust", 160);
+        var dm = dust.main;
+        dm.loop = false;
+        dm.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.8f);
+        dm.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.8f);
+        dm.startSize = new ParticleSystem.MinMaxCurve(0.35f, 0.7f);
+        dm.gravityModifier = -0.03f;
+        var ds = dust.shape;
+        ds.shapeType = ParticleSystemShapeType.Circle;
+        ds.radius = 0.35f;
+        ds.rotation = new Vector3(90f, 0f, 0f);
+        var sz = dust.sizeOverLifetime;
+        sz.enabled = true;
+        sz.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.6f), new Keyframe(1, 1.6f)));
+        var dc = dust.colorOverLifetime;
+        dc.enabled = true;
+        var dg = new Gradient();
+        dg.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+                   new[] { new GradientAlphaKey(0.35f, 0), new GradientAlphaKey(0, 1) });
+        dc.color = dg;
+        dust.Play();
+
+        bossGlow = FloorGlow("BossGlow", out bossGlowMat);
+        playerGlow = FloorGlow("PlayerGlow", out playerGlowMat);
+    }
+
+    ParticleSystem NewSoftParticles(string name, int max)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(transform);
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.playOnAwake = false;
+        main.duration = 1f;
+        main.maxParticles = max;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        var em = ps.emission;
+        em.rateOverTime = 0f;
+        var r = ps.GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial = NewAdditive();
+        r.renderMode = ParticleSystemRenderMode.Billboard;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+        return ps;
+    }
+
+    Transform FloorGlow(string name, out Material mat)
+    {
+        var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        q.name = name;
+        DestroyImmediate(q.GetComponent<Collider>());
+        q.transform.SetParent(transform);
+        q.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+        q.transform.localScale = new Vector3(3.2f, 3.2f, 1f);
+        var r = q.GetComponent<Renderer>();
+        mat = NewAdditive();
+        r.sharedMaterial = mat;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        return q.transform;
+    }
+
+    void Puff(Vector3 at, Color c, int n)
+    {
+        if (dust == null || n <= 0) return;
+        var ep = new ParticleSystem.EmitParams { position = new Vector3(at.x, 0.15f, at.z), startColor = c, applyShapeToPosition = true };
+        dust.Emit(ep, n);
+    }
+
     Material NewAdditive()
     {
         var m = new Material(addTemplate);
@@ -424,6 +525,12 @@ public class VisualFX : MonoBehaviour
         foreach (var l in pillarLights) l.enabled = tier >= 3;
         if (bossLight != null) bossLight.enabled = tier >= 1;
         foreach (var lr in floorRings) lr.enabled = tier >= 1;
+        if (motes != null)
+        {
+            var em = motes.emission;
+            em.rateOverTime = new[] { 0f, 10f, 18f, 26f }[tier];
+        }
+        if (bossGlow != null) { bossGlow.gameObject.SetActive(tier >= 1); playerGlow.gameObject.SetActive(tier >= 1); }
     }
 
     // ── Events ───────────────────────────────────────────────────────────
@@ -588,6 +695,31 @@ public class VisualFX : MonoBehaviour
         float pSpeed = (playerT.position - lastPlayerPos).magnitude / Mathf.Max(dt, 1e-4f);
         lastPlayerPos = playerT.position;
         playerTrail.emitting = tier >= 1 && pSpeed > 4.2f;
+        // Dust: a puff when a dash starts or the boss sidesteps (rate-limited).
+        dustCooldown -= dt;
+        if (tier >= 1 && dustCooldown <= 0f)
+        {
+            int n = tier >= 2 ? 10 : 5;
+            if (pSpeed > 9f) { Puff(playerT.position, new Color(0.75f, 0.8f, 0.9f), n); dustCooldown = 0.18f; }
+            else if (state == BossAgent.BossState.Dodge) { Puff(bossT.position, new Color(0.8f, 0.78f, 0.75f), n); dustCooldown = 0.25f; }
+        }
+
+        // Light pools on the floor: the boss's follows its phase and swells on a wind-up.
+        if (bossGlow != null && bossGlow.gameObject.activeSelf)
+        {
+            bossGlow.position = new Vector3(bossT.position.x, 0.03f, bossT.position.z);
+            bossGlow.localScale = Vector3.one * (3.4f + 1.2f * telegraph + (attacking ? 0.8f : 0f));
+            Color gc = special && (telegraph > 0 || attacking) ? new Color(1f, 0.2f, 0.9f) : pc;
+            bossGlowMat.SetColor("_BaseColor", gc * (0.22f + 0.35f * telegraph + (attacking ? 0.3f : 0f) + 0.15f * enrage));
+            playerGlow.position = new Vector3(playerT.position.x, 0.03f, playerT.position.z);
+            playerGlowMat.SetColor("_BaseColor", new Color(0.3f, 0.85f, 1f) * (0.18f + 0.5f * playerFlash));
+        }
+        if (motes != null)
+        {
+            var mm = motes.main;
+            mm.startColor = Color.Lerp(pc, Color.white, 0.55f) * 0.9f;
+        }
+
         playerTrail.startColor = new Color(0.4f, 0.9f, 1f, 0.45f);
         playerTrail.endColor = new Color(0.4f, 0.9f, 1f, 0f);
 
