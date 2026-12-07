@@ -36,6 +36,26 @@ public class BossAgent : MonoBehaviour
 
     private float bossStamina = 100f;
     private float maxStamina = 100f;
+    // D-019 (3.1): the special costs this much stamina when its wind-up starts, hit or miss,
+    // in every phase. Before 3.1 it cost 20 and only on a hit, and phase 3 skipped the check.
+    // -specialCost N overrides it (20 with -legacySpecial 1 restores the old rule for old evals).
+    public static float SpecialCost = 30f;
+    public static bool LegacySpecial = false;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void ReadSpecialArgs()
+    {
+        var args = System.Environment.GetCommandLineArgs();
+        int i = System.Array.IndexOf(args, "-specialCost");
+        if (i >= 0 && i + 1 < args.Length &&
+            float.TryParse(args[i + 1], System.Globalization.NumberStyles.Float,
+                           System.Globalization.CultureInfo.InvariantCulture, out float c))
+            SpecialCost = c;
+        i = System.Array.IndexOf(args, "-legacySpecial");
+        LegacySpecial = i >= 0 && i + 1 < args.Length && args[i + 1] == "1";
+        if (i >= 0 || SpecialCost != 30f)
+            Debug.Log($"[Boss] special rule: {(LegacySpecial ? "legacy (20 on hit, free in phase 3)" : $"{SpecialCost} stamina at wind-up")}");
+    }
     private float episodeTime = 0f;
     private float maxEpisodeTime = 90f;
 
@@ -252,7 +272,11 @@ public class BossAgent : MonoBehaviour
                     if (pendingAction == 2)
                         SetBossState(BossState.Dodge);
                     else if (pendingAction == 1 || pendingAction == 3)
+                    {
+                        if (pendingAction == 3 && !LegacySpecial)
+                            bossStamina = Mathf.Max(0f, bossStamina - SpecialCost);
                         SetBossState(BossState.Telegraph);
+                    }
                     else
                         SetBossState(BossState.Idle);
                 }
@@ -278,10 +302,11 @@ public class BossAgent : MonoBehaviour
                     hasHitThisAttack = true;
                     float dmg = pendingAction == 3 ? attackDamage * 2f : attackDamage;
 
-                    // Fix: in phase 3 the mask allows the special at any stamina, so it must also land.
-                    if (pendingAction == 3 && (bossStamina >= 20f || currentPhase >= 2))
+                    // Legacy rule: paid on a hit only, and phase 3 lands it at any stamina.
+                    // 3.1 rule: already paid at the wind-up, so a special that connects always lands.
+                    if (pendingAction == 3 && (!LegacySpecial || bossStamina >= 20f || currentPhase >= 2))
                     {
-                        bossStamina = Mathf.Max(0f, bossStamina - 20f);
+                        if (LegacySpecial) bossStamina = Mathf.Max(0f, bossStamina - 20f);
                         playerController?.TakeDamage(dmg);
                         m_Hits++;
                         CombatEvents.RaiseHit(player.position, dmg, true, true);
@@ -361,7 +386,7 @@ public class BossAgent : MonoBehaviour
         m_SW.Restart();
         float[] obs = BuildObservations();
         float[] masks = { 1f, 1f, 1f, 1f };
-        if (currentPhase < 2 && bossStamina < 20f) masks[3] = 0f;
+        if (LegacySpecial ? (currentPhase < 2 && bossStamina < 20f) : bossStamina < SpecialCost) masks[3] = 0f;
 
         if (ExternalPolicy != null)
         {

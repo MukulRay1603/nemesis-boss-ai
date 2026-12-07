@@ -366,6 +366,7 @@ def main():
                     help="1 = hunter sees the exact time left in the boss's state (input 12); 0 = hidden (D-023)")
     ap.add_argument("--hunter-every", type=int, default=10, help="physics steps per hunter decision (10 = 0.2 s)")
     ap.add_argument("--boss-init", default=None, help="start the boss from a train_ppo.py agent.pt (same --obs)")
+    ap.add_argument("--hunter-init", default=None, help="start the hunter from a league hunter.pt")
     ap.add_argument("--snapshot-every", type=int, default=10, help="updates")
     ap.add_argument("--pool-size", type=int, default=8)
     ap.add_argument("--p-scripted", type=float, default=0.15)
@@ -404,6 +405,8 @@ def main():
     if a.boss_init:
         boss.load_state_dict(widen(torch.load(a.boss_init), a.obs))
     hunter = Agent(HUNTER_OBS, HUNTER_ACT)
+    if a.hunter_init:
+        hunter.load_state_dict(torch.load(a.hunter_init))
     boss_opt = torch.optim.Adam(boss.parameters(), lr=a.lr, eps=1e-5)
     hunter_opt = torch.optim.Adam(hunter.parameters(), lr=a.lr, eps=1e-5)
     boss_pool, hunter_pool = [frozen(boss)], [frozen(hunter)]
