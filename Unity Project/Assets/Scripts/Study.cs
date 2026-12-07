@@ -383,7 +383,7 @@ public class Study : MonoBehaviour
     {
         if (!surveyOpen) return;
         surveyOpen = false;
-        Time.timeScale = savedTimeScale <= 0f ? 1f : savedTimeScale;
+        Time.timeScale = 1f;   // not the saved value: a hit-stop may have been running when the fight ended
         PlayerController.InputBlocked = GameFlow.StartScreenOpen;
         var sb = new StringBuilder();
         sb.Append("{\"kind\":\"survey\"");

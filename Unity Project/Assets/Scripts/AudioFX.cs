@@ -1,0 +1,173 @@
+using UnityEngine;
+
+/// <summary>
+/// Sound and music, built at runtime from clips in Resources/Audio (synthesized by
+/// tools/make_audio.py, no downloaded assets). Listens only: it reads notification events and
+/// the boss's public state, and never touches game logic or UnityEngine.Random.
+/// Skipped in -nemesisEval and -nemesisTrain runs, and with -noAudio.
+///
+///   boss       wind-up (separate sound for the special), swing, dodge
+///   player     swing, dash (human and RL hunter)
+///   hits       on the player, the special on the player, on the boss
+///   phases     a boom on each phase change; music gets more intense with the phase
+///   end        a sting when the fight is won or lost (from the player's side)
+///   music      two 32 s loops in the same key: a base layer, and an intensity layer faded in
+///              by phase (phase 1 half, phase 3 full); quieter behind the start screen
+/// Music and Sound can be switched off in the settings menu; the choice is kept (PlayerPrefs).
+/// </summary>
+public class AudioFX : MonoBehaviour
+{
+    const string KeyMusic = "audio.music", KeySfx = "audio.sfx";
+    public static bool MusicOn { get; private set; } = true;
+    public static bool SfxOn { get; private set; } = true;
+    public static event System.Action Changed;
+
+    static AudioFX instance;
+    BossAgent boss;
+    PlayerController player;
+    AudioSource[] sfx;                 // small pool, so a pitch change never alters a sound already playing
+    int nextSfx;
+    AudioSource musicBase, musicHigh;
+    AudioClip windup, windupSpecial, bossSwing, bossDodge, hitPlayer, hitSpecial, playerSwing, hitBoss, dash,
+              phaseUp, win, lose, click;
+    BossAgent.BossState lastState;
+    int lastPhase, lastPlayerState;
+    float highLevel;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Bootstrap()
+    {
+        var args = System.Environment.GetCommandLineArgs();
+        foreach (var f in new[] { "-nemesisEval", "-nemesisTrain", "-noAudio" })
+            if (System.Array.IndexOf(args, f) >= 0) return;
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+        var b = FindObjectOfType<BossAgent>();
+        if (b == null || b.player == null) return;
+        instance = new GameObject("AudioFX").AddComponent<AudioFX>();
+        instance.boss = b;
+        instance.player = b.player.GetComponent<PlayerController>();
+    }
+
+    public static void SetMusic(bool on) { MusicOn = on; PlayerPrefs.SetInt(KeyMusic, on ? 1 : 0); PlayerPrefs.Save(); Changed?.Invoke(); }
+    public static void SetSfx(bool on) { SfxOn = on; PlayerPrefs.SetInt(KeySfx, on ? 1 : 0); PlayerPrefs.Save(); Changed?.Invoke(); }
+    public static void Click() { if (instance != null) instance.Play(instance.click, 0.5f); }
+
+    static AudioClip Load(string n)
+    {
+        var c = Resources.Load<AudioClip>("Audio/" + n);
+        if (c == null) Debug.LogWarning("[Audio] missing clip " + n);
+        return c;
+    }
+
+    void Start()
+    {
+        MusicOn = PlayerPrefs.GetInt(KeyMusic, 1) == 1;
+        SfxOn = PlayerPrefs.GetInt(KeySfx, 1) == 1;
+        if (FindObjectOfType<AudioListener>() == null)
+            (Camera.main != null ? Camera.main.gameObject : gameObject).AddComponent<AudioListener>();
+
+        windup = Load("boss_windup"); windupSpecial = Load("boss_windup_special");
+        bossSwing = Load("boss_swing"); bossDodge = Load("boss_dodge");
+        hitPlayer = Load("hit_player"); hitSpecial = Load("hit_special");
+        playerSwing = Load("player_swing"); hitBoss = Load("hit_boss"); dash = Load("dash");
+        phaseUp = Load("phase_up"); win = Load("win"); lose = Load("lose"); click = Load("ui_click");
+
+        sfx = new AudioSource[8];
+        for (int i = 0; i < sfx.Length; i++) { sfx[i] = gameObject.AddComponent<AudioSource>(); sfx[i].playOnAwake = false; }
+        musicBase = MusicSource(Load("music_base"));
+        musicHigh = MusicSource(Load("music_intensity"));
+        musicBase.Play();
+        musicHigh.Play();                   // started together so the two layers stay in step
+        musicHigh.volume = 0f;
+
+        BossAgent.TelegraphStarted += OnTelegraph;
+        PlayerController.Swung += OnPlayerSwing;
+        CombatEvents.Hit += OnHit;
+        EpisodeStats.Ended += OnEnded;
+        lastState = boss.currentBossState;
+        Debug.Log($"[Audio] ready, music {(MusicOn ? "on" : "off")}, sound {(SfxOn ? "on" : "off")}");
+    }
+
+    AudioSource MusicSource(AudioClip c)
+    {
+        var s = gameObject.AddComponent<AudioSource>();
+        s.clip = c;
+        s.loop = true;
+        s.playOnAwake = false;
+        s.volume = 0f;
+        return s;
+    }
+
+    void OnDestroy()
+    {
+        BossAgent.TelegraphStarted -= OnTelegraph;
+        PlayerController.Swung -= OnPlayerSwing;
+        CombatEvents.Hit -= OnHit;
+        EpisodeStats.Ended -= OnEnded;
+    }
+
+    void Play(AudioClip c, float vol, float pitch = 1f)
+    {
+        if (!SfxOn || c == null || sfx == null) return;
+        var src = sfx[nextSfx];
+        nextSfx = (nextSfx + 1) % sfx.Length;
+        src.pitch = pitch;
+        src.volume = vol;
+        src.clip = c;
+        src.Play();
+    }
+
+    // Small, deterministic pitch variation so repeated hits do not sound identical (no UnityEngine.Random).
+    int variation;
+    float Vary(float amount) => 1f + amount * (((variation++ * 7919) % 9) / 4f - 1f);
+
+    void OnTelegraph(bool special) => Play(special ? windupSpecial : windup, special ? 0.8f : 0.55f, special ? 1f : Vary(0.04f));
+    void OnPlayerSwing() => Play(playerSwing, 0.45f, Vary(0.08f));
+
+    void OnHit(Vector3 pos, float dmg, bool byBoss, bool special)
+    {
+        if (byBoss) Play(special ? hitSpecial : hitPlayer, special ? 1f : 0.8f, special ? 1f : Vary(0.06f));
+        else Play(hitBoss, 0.7f, Vary(0.07f));
+    }
+
+    void OnEnded(EpisodeResult r)
+    {
+        if (GameFlow.StartScreenOpen) return;
+        bool playerWon = r.outcome == "PLAYER_WIN";
+        if (GameFlow.HumanMode) Play(playerWon ? win : lose, 0.7f);
+        else Play(playerWon ? lose : win, 0.45f);   // Watch: the boss's side, quieter
+    }
+
+    void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.M) && !Study.SurveyOpen) SetMusic(!MusicOn);
+
+        // Boss state changes: swing and dodge sounds.
+        var s = boss.currentBossState;
+        if (s != lastState)
+        {
+            if (s == BossAgent.BossState.Attack) Play(bossSwing, boss.LastAction == 3 ? 0.9f : 0.6f, boss.LastAction == 3 ? 0.8f : Vary(0.05f));
+            else if (s == BossAgent.BossState.Dodge) Play(bossDodge, 0.5f);
+            lastState = s;
+        }
+        // Dashes (state 4), for the human and for the RL hunter.
+        int ps = player.StateIndex;
+        if (ps != lastPlayerState)
+        {
+            if (ps == 4) Play(dash, 0.5f, Vary(0.05f));
+            lastPlayerState = ps;
+        }
+        // Phase changes.
+        int ph = boss.currentPhase;
+        if (ph > lastPhase) Play(phaseUp, 0.85f);
+        lastPhase = ph;
+
+        // Music: base always, intensity by phase; quieter behind the start screen.
+        float master = MusicOn ? (GameFlow.StartScreenOpen ? 0.25f : 0.42f) : 0f;
+        float target = ph == 0 ? 0f : ph == 1 ? 0.55f : 1f;
+        highLevel = Mathf.MoveTowards(highLevel, target, Time.unscaledDeltaTime * 0.5f);
+        float k = 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime);
+        musicBase.volume = Mathf.Lerp(musicBase.volume, master, k);
+        musicHigh.volume = Mathf.Lerp(musicHigh.volume, master * highLevel, k);
+    }
+}

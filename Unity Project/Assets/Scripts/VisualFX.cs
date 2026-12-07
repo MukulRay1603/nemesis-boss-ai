@@ -55,6 +55,15 @@ public class VisualFX : MonoBehaviour
     readonly List<Ring> rings = new List<Ring>();
 
     class PopupItem { public TextMeshPro tmp; public Vector3 p; public float t; public Color col; }
+
+    // Knock-out: a copy of the loser's body tips over and sinks while the next fight starts.
+    class Ghost { public Transform t; public Vector3 p, axis; public Quaternion r; public float age; }
+    readonly List<Ghost> ghosts = new List<Ghost>();
+
+    // Hit-stop: a few hundredths of a second of near-frozen time on each hit, interactive play only.
+    // The fight itself is unchanged (fixed steps just run a moment later); off in recordings.
+    bool hitStopAllowed;
+    const float StopScale = 0.05f;
     readonly List<PopupItem> popups = new List<PopupItem>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -95,6 +104,8 @@ public class VisualFX : MonoBehaviour
 
         CombatEvents.Hit += OnHit;
         EpisodeStats.Ended += OnEnded;
+        var argv = System.Environment.GetCommandLineArgs();
+        hitStopAllowed = System.Array.IndexOf(argv, "-nemesisRecord") < 0 && System.Array.IndexOf(argv, "-noHitStop") < 0;
         QualityPresets.Changed += ApplyQuality;
         ApplyQuality();
         lastPlayerPos = playerT.position;
@@ -427,6 +438,15 @@ public class VisualFX : MonoBehaviour
         AddRing(new Vector3(pos.x, 0.05f, pos.z), 0.3f, special ? 3.2f : 2.0f, 0.35f, c, 0.12f);
         if (byBoss) { playerFlash = 1f; hurtPulse = special ? 1f : 0.7f; chromaPulse = special ? 1f : 0.6f; }
         else bossFlash = 1f;
+        if (hitStopAllowed) StartCoroutine(HitStop(special ? 0.09f : byBoss ? 0.05f : 0.035f));
+    }
+
+    System.Collections.IEnumerator HitStop(float seconds)
+    {
+        if (Time.timeScale != 1f || Study.SurveyOpen) yield break;
+        Time.timeScale = StopScale;
+        yield return new WaitForSecondsRealtime(seconds);
+        if (Time.timeScale == StopScale) Time.timeScale = 1f;   // leave any other change (survey pause) alone
     }
 
     void OnEnded(EpisodeResult r)
@@ -435,6 +455,35 @@ public class VisualFX : MonoBehaviour
         Vector3 at = r.outcome == "BOSS_WIN" ? playerT.position : bossT.position;
         Burst(at + Vector3.up * 0.5f, Color.white, 60);
         AddRing(new Vector3(at.x, 0.05f, at.z), 0.5f, 8f, 0.9f, Color.white, 0.25f);
+        if (r.outcome != "TIMEOUT") SpawnGhost(r.outcome == "BOSS_WIN" ? playerAnim : bossAnim,
+                                                r.outcome == "BOSS_WIN" ? bossT.position : playerT.position);
+    }
+
+    void SpawnGhost(FighterAnimator who, Vector3 from)
+    {
+        if (who == null || who.body == null) return;
+        var g = Instantiate(who.body.gameObject, who.body.position, who.body.rotation);
+        g.name = "KnockedOut";
+        foreach (var tr in g.GetComponentsInChildren<TrailRenderer>()) tr.emitting = false;
+        Vector3 away = who.body.position - from; away.y = 0f;
+        if (away.sqrMagnitude < 0.01f) away = Vector3.forward;
+        ghosts.Add(new Ghost { t = g.transform, p = g.transform.position, r = g.transform.rotation,
+                               axis = Vector3.Cross(Vector3.up, away.normalized) });
+    }
+
+    void UpdateGhosts(float dt)
+    {
+        for (int i = ghosts.Count - 1; i >= 0; i--)
+        {
+            var g = ghosts[i];
+            g.age += dt;
+            float fall = Mathf.Clamp01(g.age / 0.45f);
+            fall = 1f - (1f - fall) * (1f - fall);
+            float sink = Mathf.Clamp01((g.age - 0.7f) / 0.8f);
+            g.t.rotation = Quaternion.AngleAxis(88f * fall, g.axis) * g.r;
+            g.t.position = g.p + Vector3.down * (0.45f * fall + 1.4f * sink * sink);
+            if (g.age > 1.6f) { Destroy(g.t.gameObject); ghosts.RemoveAt(i); }
+        }
     }
 
     void Burst(Vector3 pos, Color c, int n)
@@ -558,6 +607,7 @@ public class VisualFX : MonoBehaviour
 
         UpdateRings(dt);
         UpdatePopups(dt);
+        UpdateGhosts(dt);
 
         bossFlash = Mathf.Max(0, bossFlash - dt * 6f);
         playerFlash = Mathf.Max(0, playerFlash - dt * 5f);

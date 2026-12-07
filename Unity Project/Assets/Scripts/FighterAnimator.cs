@@ -21,6 +21,8 @@ public class FighterAnimator : MonoBehaviour
     Material bladeMat, glowMat;
     TrailRenderer tipTrail;
     float playerSwing = -1f, commitTime;
+    float flinch, roar;                  // hit reaction and phase-change roar, 0..1, decaying
+    int lastPhase;
     int lastPlayerState = -1;
     Quaternion handRot;
 
@@ -104,6 +106,8 @@ public class FighterAnimator : MonoBehaviour
     void OnHit(Vector3 pos, float dmg, bool byBoss, bool special)
     {
         if (player != null && !byBoss && !player.humanControlled) playerSwing = 0f;   // the bot's blow just landed
+        bool victim = (boss != null && !byBoss) || (player != null && byBoss);
+        if (victim) flinch = special ? 1.4f : 1f;
     }
 
     static float EaseOut(float k) => 1f - (1f - k) * (1f - k) * (1f - k);
@@ -175,6 +179,19 @@ public class FighterAnimator : MonoBehaviour
                 if (playerSwing > 0.35f) playerSwing = -1f;
             }
         }
+
+        // Hit reaction: a quick backward lean and squash. Phase change (boss): rear up and swell.
+        if (boss != null)
+        {
+            if (boss.currentPhase > lastPhase) roar = 1f;
+            lastPhase = boss.currentPhase;
+        }
+        lean -= 24f * flinch + 18f * Mathf.Sin(Mathf.Clamp01(roar) * Mathf.PI);
+        float sq = 0.1f * flinch;
+        float swell = 0.16f * Mathf.Sin(Mathf.Clamp01(roar) * Mathf.PI);
+        body.localScale = new Vector3(1f + 0.8f * sq + swell, 1f - sq + swell, 1f + 0.8f * sq + swell);
+        flinch = Mathf.Max(0f, flinch - dt * 5f);
+        roar = Mathf.Max(0f, roar - dt * 1.4f);
 
         handRot = snap ? target : Quaternion.Slerp(handRot, target, 1f - Mathf.Exp(-14f * dt));
         hand.localRotation = Quaternion.Euler(0f, spin, 0f) * handRot;

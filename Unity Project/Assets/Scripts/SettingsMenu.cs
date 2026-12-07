@@ -37,7 +37,7 @@ public class SettingsMenu : MonoBehaviour
     CanvasGroup hintGroup;
     float hintT;
     Segmented quality, camera, mode;
-    Switch overlaySwitch, fpsSwitch;
+    Switch overlaySwitch, fpsSwitch, musicSwitch, sfxSwitch;
     bool showFps = true;
     float fpsAccum; int fpsFrames;
 
@@ -64,7 +64,7 @@ public class SettingsMenu : MonoBehaviour
 
         fpsText = UiKit.Label(rt, "", 12, new Vector2(-56, 40), new Vector2(400, 18), TextAlignmentOptions.Right, 3f,
                               UiKit.Faint, new Vector2(1f, 0f));
-        hint = UiKit.Label(rt, "ESC  settings        TAB  overlay        C  camera", 12, new Vector2(0, 40),
+        hint = UiKit.Label(rt, "ESC  settings        TAB  overlay        C  camera        M  music", 12, new Vector2(0, 40),
                            new Vector2(800, 18), TextAlignmentOptions.Center, 4f, UiKit.Muted, new Vector2(0.5f, 0f));
         hintGroup = hint.gameObject.AddComponent<CanvasGroup>();
 
@@ -79,7 +79,7 @@ public class SettingsMenu : MonoBehaviour
         menu = m.AddComponent<CanvasGroup>();
 
         const float W = 640f;
-        var c = UiKit.Group(mrt, "Content", new Vector2(0.5f, 0.5f), new Vector2(0, 60), new Vector2(W, 520));
+        var c = UiKit.Group(mrt, "Content", new Vector2(0.5f, 0.5f), new Vector2(0, 95), new Vector2(W, 600));
         UiKit.Label(c, "SETTINGS", 26, Vector2.zero, new Vector2(W, 36), TextAlignmentOptions.Center, 20f);
         UiKit.Pill(c, new Vector2(W * 0.5f - 18, -50), new Vector2(36, 2), UiKit.Faint, "Rule");
 
@@ -103,16 +103,21 @@ public class SettingsMenu : MonoBehaviour
         });
         fpsSwitch = MakeSwitch(c, "FPS counter", new Vector2(W * 0.5f + 40, -326), () => showFps = !showFps);
 
-        Section(c, "MODE", -390);
-        mode = MakeSegmented(c, new[] { "Fight", "Watch" }, -414, W, i => GameFlow.SetMode(i == 0));
+        Section(c, "AUDIO", -390);
+        musicSwitch = MakeSwitch(c, "Music", new Vector2(W * 0.5f - 250, -416), () => AudioFX.SetMusic(!AudioFX.MusicOn));
+        sfxSwitch = MakeSwitch(c, "Sound effects", new Vector2(W * 0.5f + 40, -416), () => AudioFX.SetSfx(!AudioFX.SfxOn));
 
-        UiKit.Label(c, "ESC  to close", 11, new Vector2(0, -486), new Vector2(W, 16), TextAlignmentOptions.Center, 6f, UiKit.Faint);
+        Section(c, "MODE", -480);
+        mode = MakeSegmented(c, new[] { "Fight", "Watch" }, -504, W, i => GameFlow.SetMode(i == 0));
+
+        UiKit.Label(c, "ESC  to close", 11, new Vector2(0, -576), new Vector2(W, 16), TextAlignmentOptions.Center, 6f, UiKit.Faint);
 
         SetOpen(System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-menuPreview") >= 0, true);
         QualityPresets.Changed += Sync;
         GameFlow.ModeChanged += Sync;
         TouchControls.MenuPressed += ToggleFromTouch;
         ArenaCamera.ModeChanged += Sync;
+        AudioFX.Changed += Sync;
         Sync();
     }
 
@@ -122,6 +127,7 @@ public class SettingsMenu : MonoBehaviour
         GameFlow.ModeChanged -= Sync;
         TouchControls.MenuPressed -= ToggleFromTouch;
         ArenaCamera.ModeChanged -= Sync;
+        AudioFX.Changed -= Sync;
     }
 
     void Section(RectTransform parent, string title, float y) =>
@@ -169,7 +175,7 @@ public class SettingsMenu : MonoBehaviour
         {
             var b = go.AddComponent<Button>();
             b.transition = Selectable.Transition.None;
-            b.onClick.AddListener(() => { onToggle(); Sync(); });
+            b.onClick.AddListener(() => { onToggle(); AudioFX.Click(); Sync(); });
         }
         return s;
     }
@@ -185,6 +191,8 @@ public class SettingsMenu : MonoBehaviour
         var o = FindObjectOfType<BossDebugOverlay>();
         overlaySwitch.on = o != null && o.Visible;
         fpsSwitch.on = showFps;
+        musicSwitch.on = AudioFX.MusicOn;
+        sfxSwitch.on = AudioFX.SfxOn;
     }
 
     void ToggleFromTouch() { SetOpen(!open); hintT = 0f; }
