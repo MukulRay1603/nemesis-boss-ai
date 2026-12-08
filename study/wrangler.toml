@@ -9,4 +9,10 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "nemesis-study"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "9b08a471-741f-4700-897d-4d0961d5044e"
+
+# Free-tier write limit: 120 POSTs per 60 s per Cloudflare location, shared by all players.
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1603"
+simple = { limit = 120, period = 60 }

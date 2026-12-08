@@ -263,7 +263,7 @@ Decisions behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md) (D-01
 2. **Fixed: special attack in phase 3** dealt no damage below 20 stamina (D-012).
 3. **Fixed: uneven baseline.** The FSM baseline now deals 10, matched to the RL boss.
 4. **Eval-only models ship in the Windows build.** `Assets/Resources` holds the models used in the evaluation tables (about 14 small ONNX files). `NemesisBuild.BuildWebGL` moves them aside during the web build, so the web game ships only the boss, the hunter and the 3.0 boss used by the player study.
-5. **Not tested with people.** The shipped boss was chosen against learned and scripted opponents. An opt-in, blind 3.0 vs 3.1 player study is built into the web build but switched off until it has an endpoint and Ray's OK ([docs/PLAYER_STUDY.md](docs/PLAYER_STUDY.md)). No player data exists yet.
+5. **Not tested with people.** The shipped boss was chosen against learned and scripted opponents. An opt-in, blind 3.0 vs 3.1 player study is live in the web build since 2026-12-08 ([docs/PLAYER_STUDY.md](docs/PLAYER_STUDY.md)). No player data has come in yet.
 6. **Missing volume profile on fresh clones.** The scene's post-processing profile (`SampleSceneProfile.asset`) is gitignored. The runtime visual layer replaces it, so this only matters with `-noFx`.
 
 ## Project structure

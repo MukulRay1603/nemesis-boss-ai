@@ -1,6 +1,6 @@
 # Player study: 3.0 boss vs 3.1 boss, played by people
 
-Status (2026-12-07): built and tested locally. **Off in every build until an endpoint is set.** Not deployed, no data collected from anyone. Going live needs Ray's OK on three things listed at the end.
+Status (2026-12-08): **deployed** on Ray's Cloudflare account (free plan) at `https://nemesis-study.mukulray.workers.dev`, D1 database `nemesis-study`. The web template sets that URL, so the web build shows the consent card. Ray approved going live on 2026-12-07 ("finish everything and ask HAWK to push it live"). No player data yet: the database was emptied after the live test below.
 
 ## Question
 
@@ -38,13 +38,16 @@ Test hook: `?arm=a` or `?arm=b` in the page URL (desktop: `-studyArm a|b`) force
 - WebGL build, served locally with the URL pointed at the local endpoint: offer card shown (since replaced by the home screen card), J joins, arm `a30` assigned and the 3.0 model loaded; four fights recorded; survey appeared after fight 1 and paused the game; answers 4 and 2 stored as entered; with real key presses, 3 dashes, 2 wind-ups dashed and a 620 ms median reaction were recorded; `?arm=b` gave `arm=b31, forced=1`.
 - `analyze.py` on the test data.
 - `/forget` through `local_server.mjs`: with events from two ids stored, deleting one removed only that id's rows, `/summary` then showed only the other arm, a malformed id was refused.
-- Not tested: a deployed Worker (no account), phones and touch, the survey buttons by mouse (the test browser's clicks do not reach the game; keys do), and what happens when PlayerPrefs storage is blocked (private browsing).
+- Live endpoint (2026-12-08): a valid event was stored and a malformed one rejected, `/summary` left out the forced test row, `/forget` deleted it, a later event from the same id was refused, a malformed id was refused, and the CORS preflight returned 200.
+- Live, in the game (local build in Edge, against the deployed Worker): YES, SHARE, one fight, the survey answered by mouse (3 and 3), then a fight row and a survey row in D1 (arm b31, build 3.1-study1) and `/summary` showed them. Switching sharing off in Settings deleted both rows; `events` is back to 0.
+- Rate limit: the binding deployed (120 POSTs per 60 s, keyed on a fixed string, not the IP), but a burst of 140 requests from one machine got no 429. Cloudflare documents this limit as approximate and counted per location, so treat it as a soft cap, not verified. The free plan's own daily caps (Workers requests, D1 writes) are the hard ceiling.
+- Not tested: phones and touch, and what happens when PlayerPrefs storage is blocked (private browsing).
 
 ## How many players
 
 Telling 35% from 50% boss wins needs about 170 fights per arm, 25% vs 45% about 85 (two-proportion estimate, alpha 0.05, power 0.8). Fights from one person are correlated, so more are needed in practice. The portfolio link alone is unlikely to get there; an itch.io page, a playtest subreddit post and a moderated session with friends probably would.
 
-## Going live (needs Ray)
+## Going live (done 2026-12-08; kept as the setup record)
 
 1. **OK to collect** anonymous gameplay data on the portfolio page and itch.io, and the consent wording on the home screen card (current text: "Share anonymous fight data (moves, hits, fight length) and two quick ratings, to compare two boss versions. No name, account or IP address. The game is the same either way. Change it anytime in Settings; switching it off also deletes what was sent.").
 2. **A Cloudflare account** (free tier) to deploy the Worker, or another host for the same three routes (`/e`, `/forget`, `/summary`). Then:
@@ -54,5 +57,5 @@ Telling 35% from 50% boss wins needs about 170 fights per arm, 25% vs 45% about 
    npx wrangler d1 execute nemesis-study --remote --file schema.sql
    npx wrangler deploy
    ```
-3. **Rate limit** the Worker's route in the Cloudflare dashboard (for example 60 requests per minute per IP), so nobody can fill the database.
+3. **Rate limit**: `[[ratelimits]]` binding `LIMIT` in `wrangler.toml` (120 per 60 s, shared by all players, so no IP is read). The account also needed a workers.dev subdomain first (`mukulray`, registered through the API because the dashboard onboarding page returned 404).
 4. **Set the URL** in the page: `window.NEMESIS_STUDY_URL = "https://nemesis-study.<account>.workers.dev"` (no rebuild needed, it is read at runtime).

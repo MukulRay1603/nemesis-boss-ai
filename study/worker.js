@@ -44,6 +44,13 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
 
+    // Global write limit (Workers Rate Limiting binding, per Cloudflare location).
+    // Keyed on a fixed string, so no IP or other client detail is read.
+    if (request.method === "POST" && env.LIMIT) {
+      const { success } = await env.LIMIT.limit({ key: "all" });
+      if (!success) return json({ error: "busy" }, 429);
+    }
+
     if (request.method === "POST" && url.pathname === "/e") {
       const text = await request.text();
       if (text.length > 64 * 1024) return json({ error: "too large" }, 413);
