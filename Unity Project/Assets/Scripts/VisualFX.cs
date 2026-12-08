@@ -488,6 +488,8 @@ public class VisualFX : MonoBehaviour
         return m;
     }
 
+    Material lineMat;
+
     LineRenderer NewLine(string name, float width)
     {
         var go = new GameObject(name);
@@ -496,8 +498,12 @@ public class VisualFX : MonoBehaviour
         lr.useWorldSpace = true;
         lr.loop = true;
         lr.widthMultiplier = width;
-        lr.sharedMaterial = new Material(addTemplate);
-        lr.sharedMaterial.SetColor("_BaseColor", new Color(2.5f, 2.5f, 2.5f, 1f));   // HDR so bloom picks it up
+        if (lineMat == null)                       // one material for every ring: colour comes from the line colours,
+        {                                          // and short-lived shockwave rings must not leak a material each
+            lineMat = new Material(addTemplate);
+            lineMat.SetColor("_BaseColor", new Color(2.5f, 2.5f, 2.5f, 1f));   // HDR so bloom picks it up
+        }
+        lr.sharedMaterial = lineMat;
         lr.shadowCastingMode = ShadowCastingMode.Off;
         lr.alignment = LineAlignment.TransformZ;
         go.transform.rotation = Quaternion.Euler(90, 0, 0);   // lie flat on the floor

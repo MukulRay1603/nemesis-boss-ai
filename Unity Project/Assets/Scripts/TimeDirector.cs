@@ -42,6 +42,11 @@ public class TimeDirector : MonoBehaviour
         instance.bodies = new[] { b.GetComponent<Rigidbody>(), b.player.GetComponent<Rigidbody>() };
     }
 
+    /// True while the pause screen is open in a fight. Time eases to a stop instead of cutting, so a
+    /// swing already under way could still land during the ramp; the player takes no damage meanwhile.
+    /// Always false in eval and training runs (no TimeDirector there).
+    public static bool PauseShield => instance != null && GameFlow.HumanMode && SettingsMenu.IsOpen && !GameFlow.StartScreenOpen;
+
     void OnDestroy() { if (instance == this) instance = null; }
 
     void Update()

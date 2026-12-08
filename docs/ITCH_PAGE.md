@@ -22,7 +22,7 @@ The boss speeds up below two-thirds and one-third of its health. Its special att
 
 Measured in the real build over 600 fights against the strongest earlier hunter, the boss wins 48%. How it does against people is the open question; if the page offers to "help test this boss", joining sends anonymous fight results and asks two questions, and nothing else.
 
-Sound and music are synthesized from code. Source, training code and every evaluation: github.com/MukulRay1603/nemesis-boss-ai
+Music, wind-ups and the blade hum are synthesized from code; swings, hits and dashes were generated with Woosh (Sony AI, CC BY-NC 4.0, non-commercial). Source, training code and every evaluation: github.com/MukulRay1603/nemesis-boss-ai
 
 ## Tags
 

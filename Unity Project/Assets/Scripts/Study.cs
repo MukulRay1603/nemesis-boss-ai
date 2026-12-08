@@ -37,6 +37,7 @@ using UnityEngine.UI;
 public class Study : MonoBehaviour
 {
     public const string Build = "3.1-study1";
+    const string KeyForget = "study.forget";       // a withdrawn id whose deletion the endpoint has not confirmed yet
     const string KeyDecision = "study.decision";   // "" (not asked), "join", "decline"
     const string KeySid = "study.sid";
     const string KeyArm = "study.arm";
@@ -64,7 +65,12 @@ public class Study : MonoBehaviour
     RectTransform surveyRoot;
 
     /// The player's choice: "" (not asked yet), "join" or "decline". Works with or without an endpoint.
-    public static string Decision => Instance != null ? Instance.decision : PlayerPrefs.GetString(KeyDecision, "");
+    public static string Decision => Instance != null ? Instance.decision : (cachedDecision ??= PlayerPrefs.GetString(KeyDecision, ""));
+    static string cachedDecision;   // read once: PlayerPrefs is slow to read every frame on the web
+
+    /// The consent card and the Settings switch only show when the study is actually on (an endpoint is
+    /// set). Asking for consent to send data that nothing sends would be misleading.
+    public static bool Available => Instance != null;
 
     /// Opt in or out (home screen, Settings). Opting out of a previous opt-in asks the endpoint to
     /// delete what was sent.
@@ -72,7 +78,8 @@ public class Study : MonoBehaviour
     {
         if (Instance != null) { Instance.Decide(join); return; }
         bool wasJoined = PlayerPrefs.GetString(KeyDecision, "") == "join";
-        PlayerPrefs.SetString(KeyDecision, join ? "join" : "decline");
+        cachedDecision = join ? "join" : "decline";
+        PlayerPrefs.SetString(KeyDecision, cachedDecision);
         if (!join && wasJoined) { PlayerPrefs.DeleteKey(KeySid); PlayerPrefs.DeleteKey(KeyArm); }
         PlayerPrefs.Save();
     }
@@ -138,6 +145,8 @@ public class Study : MonoBehaviour
 
         BuildUi();
         if (decision == "join") ApplyArm();
+        string pending = PlayerPrefs.GetString(KeyForget, "");     // a deletion that did not get through last time
+        if (pending.Length > 0) StartCoroutine(PostForget(pending));
         ResetFight();
         Debug.Log($"[Study] endpoint set, decision='{decision}', arm={(arm ?? "-")}");
     }
@@ -281,13 +290,17 @@ public class Study : MonoBehaviour
         queue.Clear();
         PlayerPrefs.DeleteKey(KeySid);
         PlayerPrefs.DeleteKey(KeyArm);
+        if (old.Length > 0) PlayerPrefs.SetString(KeyForget, old);   // kept until the endpoint confirms
         PlayerPrefs.Save();
         sid = null; arm = null;
         if (old.Length > 0) StartCoroutine(PostForget(old));
     }
 
+    /// Waits for any send already in flight (so the delete cannot overtake it), then asks the endpoint
+    /// to delete. If it fails, the id stays in PlayerPrefs and is retried on the next launch.
     System.Collections.IEnumerator PostForget(string oldSid)
     {
+        while (sending) yield return null;
         string body = "{\"sid\":\"" + oldSid + "\"}";
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -298,7 +311,12 @@ public class Study : MonoBehaviour
                 req.SetRequestHeader("Content-Type", "text/plain");
                 req.timeout = 10;
                 yield return req.SendWebRequest();
-                if (req.result == UnityWebRequest.Result.Success) { Debug.Log("[Study] deletion request accepted"); yield break; }
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    if (PlayerPrefs.GetString(KeyForget, "") == oldSid) { PlayerPrefs.DeleteKey(KeyForget); PlayerPrefs.Save(); }
+                    Debug.Log("[Study] deletion request accepted");
+                    yield break;
+                }
                 Debug.LogWarning($"[Study] deletion request failed ({req.error}), retrying");
             }
             yield return new WaitForSecondsRealtime(5f);
@@ -329,7 +347,7 @@ public class Study : MonoBehaviour
                 yield return req.SendWebRequest();
                 if (req.result == UnityWebRequest.Result.Success)
                 {
-                    queue.RemoveRange(0, n);
+                    queue.RemoveRange(0, Mathf.Min(n, queue.Count));   // Forget() may have emptied it meanwhile
                     Debug.Log($"[Study] sent {n} event(s)");
                 }
                 else
@@ -431,7 +449,7 @@ public class Study : MonoBehaviour
         sb.Append(",\"fair\":").Append(send ? answers[0] : 0);
         sb.Append(",\"again\":").Append(send ? answers[1] : 0);
         sb.Append('}');
-        Enqueue(sb.ToString());
+        if (decision == "join" && !string.IsNullOrEmpty(sid)) Enqueue(sb.ToString());   // not after a withdrawal
         boss.ResetEpisode();   // fresh fight after the pause
         ResetFight();
     }

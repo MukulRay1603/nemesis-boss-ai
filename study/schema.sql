@@ -10,3 +10,9 @@ CREATE TABLE IF NOT EXISTS events (
   payload     TEXT    NOT NULL            -- the whole event as JSON
 );
 CREATE INDEX IF NOT EXISTS events_arm ON events (arm, kind);
+
+-- Ids whose owners switched sharing off. Their events are deleted and later ones are refused.
+-- Holds only the random id, nothing else.
+CREATE TABLE IF NOT EXISTS forgotten (
+  sid TEXT PRIMARY KEY
+);

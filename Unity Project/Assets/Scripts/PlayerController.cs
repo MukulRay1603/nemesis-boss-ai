@@ -436,6 +436,7 @@ public class PlayerController : MonoBehaviour
     public void TakeDamage(float damage)
     {
         if ((humanControlled || agentControlled) && invulnTimer > 0f) return;   // dash i-frames (human moveset only)
+        if (TimeDirector.PauseShield) return;                                    // no damage while the pause screen is open
         playerHP -= damage;
     }
 }

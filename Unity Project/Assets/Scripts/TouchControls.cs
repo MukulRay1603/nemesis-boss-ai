@@ -18,7 +18,7 @@ public class TouchControls : MonoBehaviour
 
     CanvasGroup group, menuGroup;
     Stick stickRef;
-    bool placed;
+    bool placed; int placedW, placedH;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -109,12 +109,14 @@ public class TouchControls : MonoBehaviour
 
     void Update()
     {
+        if (Screen.width != placedW || Screen.height != placedH) { placed = false; placedW = Screen.width; placedH = Screen.height; }   // rotation, resize
         if (!placed) { stickRef.Reset(); placed = true; }   // after the canvas has its final size
         bool show = GameFlow.HumanMode && !GameFlow.StartScreenOpen && !PlayerController.InputBlocked;
         group.alpha = UiKit.Ease(group.alpha, show ? 1f : 0f, 10f);
         group.blocksRaycasts = show;
-        menuGroup.alpha = UiKit.Ease(menuGroup.alpha, GameFlow.StartScreenOpen ? 0f : 1f, 10f);
-        menuGroup.blocksRaycasts = !GameFlow.StartScreenOpen;
+        bool menuShown = !GameFlow.StartScreenOpen && !Study.SurveyOpen;   // not over the survey
+        menuGroup.alpha = UiKit.Ease(menuGroup.alpha, menuShown ? 1f : 0f, 10f);
+        menuGroup.blocksRaycasts = menuShown;
         if (!show) PlayerController.VirtualMove = Vector2.zero;
     }
 

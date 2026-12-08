@@ -8,7 +8,7 @@ Every result so far comes from bots. The 3.1 review (docs/REVIEW_3_1.md) could n
 
 ## Design
 
-- **Opt-in.** The home screen shows a "Help tune the boss" card with two equal buttons, NO THANKS and YES, SHARE; nothing is preselected and nothing is sent unless the player says yes, and with no endpoint set (as in every build now) nothing is sent at all; the answer is only stored. After a choice the card shrinks to one line. The choice can be changed at any time in Settings (Privacy). Switching it off asks the endpoint to delete every event sent under that browser's id (`POST /forget`) and drops the id.
+- **Opt-in.** With an endpoint set, the home screen shows a "Help tune the boss" card with two equal buttons, NO THANKS and YES, SHARE; nothing is preselected and nothing is sent unless the player says yes. With no endpoint set (every build now) neither the card nor the Settings switch is shown, since there would be nothing to consent to. After a choice the card shrinks to one line. The choice can be changed at any time in Settings (Privacy). Switching it off asks the endpoint to delete every event sent under that browser's id (`POST /forget`) and drops the id. The delete waits for any send already in flight, the endpoint keeps the withdrawn id in a `forgotten` table and refuses later events from it, and if the request fails the id is kept in the browser and the delete is retried on the next visit.
 - **Blind A/B.** On joining, the player is randomly and permanently (per browser) given one arm:
   - `a30`: the 3.0 boss (league v8, `Resources/Study/BossAgent30.onnx`) under the old special rule;
   - `b31`: the shipped 3.1 boss (league v10) under the 3.1 rule.
@@ -47,11 +47,12 @@ Telling 35% from 50% boss wins needs about 170 fights per arm, 25% vs 45% about 
 ## Going live (needs Ray)
 
 1. **OK to collect** anonymous gameplay data on the portfolio page and itch.io, and the consent wording on the home screen card (current text: "Share anonymous fight data (moves, hits, fight length) and two quick ratings, to compare two boss versions. No name, account or IP address. The game is the same either way. Change it anytime in Settings; switching it off also deletes what was sent.").
-2. **A Cloudflare account** (free tier) to deploy the Worker, or another host for the same two routes. Then:
+2. **A Cloudflare account** (free tier) to deploy the Worker, or another host for the same three routes (`/e`, `/forget`, `/summary`). Then:
    ```
    cd study
    npx wrangler d1 create nemesis-study        # paste the id into wrangler.toml
    npx wrangler d1 execute nemesis-study --remote --file schema.sql
    npx wrangler deploy
    ```
-3. **Set the URL** in the page: `window.NEMESIS_STUDY_URL = "https://nemesis-study.<account>.workers.dev"` (no rebuild needed, it is read at runtime).
+3. **Rate limit** the Worker's route in the Cloudflare dashboard (for example 60 requests per minute per IP), so nobody can fill the database.
+4. **Set the URL** in the page: `window.NEMESIS_STUDY_URL = "https://nemesis-study.<account>.workers.dev"` (no rebuild needed, it is read at runtime).

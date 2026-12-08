@@ -54,9 +54,23 @@ public static class QualityPresets
         // Browsers don't report VRAM reliably (it often reads as ~0), so the thresholds above are
         // meaningless there: default to Medium on desktop browsers and Low on phones and tablets.
         if (Application.platform == RuntimePlatform.WebGLPlayer)
+        {
             p = Application.isMobilePlatform || handheld ? Preset.Low : Preset.Medium;
-        reason = $"{SystemInfo.graphicsDeviceName}, {vram / 1024f:0.#} GB VRAM, {cores} threads";
+            reason = Application.isMobilePlatform || handheld ? "a phone or tablet browser" : "a desktop browser";
+            return p;
+        }
+        reason = $"{ShortGpuName(SystemInfo.graphicsDeviceName)}, {vram / 1024f:0.#} GB VRAM, {cores} threads";
         return p;
+    }
+
+    /// "NVIDIA GeForce RTX 3080 (0x2216) Direct3D11 ..." -> "NVIDIA GeForce RTX 3080": fits on one line.
+    static string ShortGpuName(string n)
+    {
+        if (string.IsNullOrEmpty(n)) return "this GPU";
+        int cut = n.IndexOfAny(new[] { '(', '/', ',' });
+        if (cut > 0) n = n.Substring(0, cut);
+        n = n.Replace("ANGLE", "").Trim();
+        return n.Length > 32 ? n.Substring(0, 32).TrimEnd() : n;
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -175,7 +189,9 @@ public static class QualityPresets
         if (clones[(int)p] != null) QualitySettings.renderPipeline = clones[(int)p];
 
         QualitySettings.vSyncCount = p == Preset.Low ? 0 : 1;
-        Application.targetFrameRate = p == Preset.Low ? 60 : -1;
+        // On the web a frame cap makes Unity time frames with setTimeout instead of the browser's frame
+        // callback, which judders; the browser already paces to the display there.
+        Application.targetFrameRate = p == Preset.Low && Application.platform != RuntimePlatform.WebGLPlayer ? 60 : -1;
 
         foreach (var cam in Camera.allCameras)
         {

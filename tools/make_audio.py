@@ -2,7 +2,8 @@
 no downloaded assets and no licences to track. Writes 16-bit WAVs to
 Unity Project/Assets/Resources/Audio/. Deterministic: the same seed gives the same files.
 
-    python tools/make_audio.py
+    python tools/make_audio.py              (skips the sounds that now come from Woosh)
+    python tools/make_audio.py --synth-all  (writes the synthesized versions of those too)
 
 Sounds (mono, 44.1 kHz), soft energy-blade style (sines and filtered noise, low-passed):
     boss_windup, boss_windup_special, boss_swing, boss_dodge, hit_player, hit_special,
@@ -13,6 +14,7 @@ Music (stereo, 44.1 kHz, 120 bpm, 16 bars = 32 s, loops seamlessly):
     music_intensity  driving drums and an arpeggio, same length and key (faded in by phase)
 """
 import os
+import sys
 import wave
 
 import numpy as np
@@ -121,7 +123,15 @@ def reverb(x, mix=0.25, decay=0.45, sr=SR):
     return (1 - mix) * x + mix * out
 
 
+# These ship as Woosh-generated sounds (tools/woosh_sfx.py). Kept here as the synthesized fallback;
+# written only with --synth-all.
+WOOSH = {"boss_swing", "player_swing", "hit_boss", "hit_player", "hit_special", "dash", "boss_dodge"}
+
+
 def write(name, x, stereo=None, fade_in=True):
+    if name in WOOSH and "--synth-all" not in sys.argv:
+        print("skip", name, "(Woosh sound; --synth-all to overwrite)")
+        return
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name + ".wav")
     if stereo is None:

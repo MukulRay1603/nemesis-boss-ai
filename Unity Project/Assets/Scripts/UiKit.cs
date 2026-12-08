@@ -180,12 +180,19 @@ public static class UiKit
     public class AdaptiveScale : MonoBehaviour
     {
         public CanvasScaler scaler;
-        int w, h;
+        int w, h; float ratio, checkT;
         void Update()
         {
-            if (Screen.width == w && Screen.height == h) return;
-            w = Screen.width; h = Screen.height;
-            float cssH = h / PixelRatio;
+            // Browser zoom or moving the window to another screen changes the pixel ratio without
+            // resizing the canvas in pixels, so check the ratio too (twice a second is enough).
+            checkT -= Time.unscaledDeltaTime;
+            bool sizeSame = Screen.width == w && Screen.height == h;
+            if (sizeSame && checkT > 0f) return;
+            checkT = 0.5f;
+            float r = PixelRatio;
+            if (sizeSame && Mathf.Approximately(r, ratio)) return;
+            w = Screen.width; h = Screen.height; ratio = r;
+            float cssH = h / r;
             UnitsHigh = Mathf.Clamp(cssH, 480f, 1080f);
             // Matching height: the canvas is exactly UnitsHigh units tall.
             scaler.referenceResolution = new Vector2(UnitsHigh * 16f / 9f, UnitsHigh);

@@ -92,6 +92,9 @@ public class GameFlow : MonoBehaviour
         ModeChanged?.Invoke();
     }
 
+    /// Leave the home screen into Fight (human) or Watch, as the menu items do. Used by PerfProbe.
+    public static void StartFromHome(bool human) { if (instance != null && instance.open) instance.Choose(human); }
+
     /// Back to the home screen (Settings > Main menu): the AI fight resumes behind it.
     public static void OpenHome()
     {
@@ -319,8 +322,8 @@ public class GameFlow : MonoBehaviour
         screen.gameObject.SetActive(open || screen.alpha > 0.01f);
         if (!screen.gameObject.activeSelf) return;
 
-        if (Study.Decision != "") consentFocus = -1;
-        if (open && !SettingsMenu.IsOpen && Time.frameCount != SettingsMenu.ClosedFrame) Keys();
+        if (!Study.Available || Study.Decision != "") consentFocus = -1;
+        if (open && !SettingsMenu.IsOpen && !Study.SurveyOpen && Time.frameCount != SettingsMenu.ClosedFrame) Keys();
         Layout();
         Animate(dt);
         UpdateConsent();
@@ -330,7 +333,7 @@ public class GameFlow : MonoBehaviour
     void Keys()
     {
         int n = items.Count;
-        bool undecided = Study.Decision == "";
+        bool undecided = Study.Available && Study.Decision == "";
         int slots = n + (undecided ? 2 : 0);              // the consent buttons join the cycle until answered
         int cur = consentFocus >= 0 ? n + consentFocus : focus;
         if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S)) cur = (cur + 1) % slots;
@@ -352,17 +355,22 @@ public class GameFlow : MonoBehaviour
     {
         float W = UiKit.UnitsWide, H = UiKit.UnitsHigh, m = UiKit.Margin;
         float bar = H * LetterboxFrac;            // the bars' final height (layout ignores the ramp, so nothing jumps)
-        bool undecided = Study.Decision == "";
+        bool available = Study.Available;         // no endpoint: no consent card at all
+        bool undecided = available && Study.Decision == "";
         bool wide = W >= 1040f;
-        float cH = undecided ? ConsentH : ConsentSmallH;
+        float cH = !available ? 0f : undecided ? ConsentH : ConsentSmallH;
         float left = Mathf.Max(m, W * 0.07f);
+        consentRoot.gameObject.SetActive(available);
 
-        // Consent card: bottom right on wide screens, under the column on narrow ones.
-        float cs = Mathf.Min(1f, (W - 2f * m) / ConsentW);
+        // Consent card: bottom right beside the column when there is room (most screens, phones in
+        // landscape included), otherwise under the column.
+        float side = W - (left + ColW) - 2f * m;
+        bool beside = side >= ConsentW * 0.7f;
+        float cs = Mathf.Min(1f, (beside ? side : W - 2f * m) / ConsentW);
         consentRoot.localScale = Vector3.one * cs;
         consentRoot.sizeDelta = new Vector2(ConsentW, cH);
         ((RectTransform)consentRoot.GetChild(1)).sizeDelta = new Vector2(ConsentW, cH);   // content rect
-        if (wide)
+        if (beside)
         {
             consentRoot.anchorMin = consentRoot.anchorMax = consentRoot.pivot = new Vector2(1f, 0f);
             consentRoot.anchoredPosition = new Vector2(-m, bar + m);
@@ -380,7 +388,7 @@ public class GameFlow : MonoBehaviour
 
         // Column: centred vertically in its space; on short screens the pitch line goes first,
         // then the column shrinks.
-        float top = bar + m, bottom = bar + m + (wide ? 0f : cH * cs + 16f);
+        float top = bar + m, bottom = bar + m + (beside || !available ? 0f : cH * cs + 16f);
         float room = H - top - bottom;
         bool dropTag = room < ColH * 0.85f;
         tagline.gameObject.SetActive(!dropTag);
@@ -438,6 +446,7 @@ public class GameFlow : MonoBehaviour
 
     void UpdateConsent()
     {
+        if (!Study.Available) return;
         string d = Study.Decision;
         bool undecided = d == "";
         consentFull.SetActive(undecided);
@@ -465,17 +474,30 @@ public class GameFlow : MonoBehaviour
             BossAgent.BossState.Dodge => "sidestepping",
             _ => "deciding",
         };
-        liveState.text = $"<color=#{ColorUtility.ToHtmlStringRGB(UiKit.Action[chosen])}>{ActionNames[chosen]}</color>   <size=13><alpha=#99>{state}</size>";
+        // Text only when it changes: no strings built every frame.
+        int stateKey = chosen * 8 + (int)boss.currentBossState;
+        if (stateKey != lastStateKey)
+        {
+            lastStateKey = stateKey;
+            liveState.text = $"<color=#{ColorUtility.ToHtmlStringRGB(UiKit.Action[chosen])}>{ActionNames[chosen]}</color>   <size=13><alpha=#99>{state}</size>";
+        }
         for (int a = 0; a < 4; a++)
         {
             float p = boss.LastProbs[a];
             liveBars[a].Set(p, 10f);
-            livePct[a].text = $"{p * 100f:0}%";
+            int pct = Mathf.RoundToInt(p * 100f);
+            if (pct != lastPct[a]) { lastPct[a] = pct; livePct[a].SetText("{0}%", pct); }
             var c = a == chosen ? UiKit.Text : UiKit.Muted;
             liveName[a].color = c; livePct[a].color = c;
         }
         liveDot.color = new Color(1f, 0.3f, 0.3f, 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 3.2f));
         int bhp = Mathf.CeilToInt(Mathf.Max(0, boss.bossHP)), php = Mathf.CeilToInt(Mathf.Max(0, player.playerHP));
-        liveFoot.text = $"BOSS {bhp} HP   ·   HUNTER {php} HP   ·   0.3x SPEED";
+        if (bhp != lastBhp || php != lastPhp)
+        {
+            lastBhp = bhp; lastPhp = php;
+            liveFoot.SetText("BOSS {0} HP   ·   HUNTER {1} HP   ·   0.3x SPEED", bhp, php);
+        }
     }
+    int lastStateKey = -1, lastBhp = -1, lastPhp = -1;
+    readonly int[] lastPct = { -1, -1, -1, -1 };
 }

@@ -389,7 +389,6 @@ public class BossDebugOverlay : MonoBehaviour
 
         bool covered = GameFlow.StartScreenOpen || SettingsMenu.IsOpen || Study.SurveyOpen;   // full-screen panels
         hudGroup.alpha = Mathf.Lerp(hudGroup.alpha, covered ? 0f : 1f, 1f - Mathf.Exp(-8f * dt));   // unscaled: the survey pauses time
-        Layout();
 
         int phase = Mathf.Clamp(boss.currentPhase, 0, 2);
         if (boss.Decisions != seenDecisions)
@@ -406,6 +405,10 @@ public class BossDebugOverlay : MonoBehaviour
         if (phase > lastPhase) ShowTitle("PHASE " + PhaseRoman[phase], PhaseWord[phase]);
         lastPhase = phase;
 
+        // Hidden behind a menu (the home screen runs for as long as nobody plays): keep the history
+        // above, skip the layout and text work.
+        if (covered && hudGroup.alpha < 0.01f) return;
+        Layout();
         UpdateVersus(phase, dt);
         UpdateBrain(dt);
         UpdateHeat();

@@ -44,13 +44,16 @@ public class SettingsMenu : MonoBehaviour
     public static int ClosedFrame { get; private set; } = -1;
     static SettingsMenu instance;
     TextMeshProUGUI header, footHint;
-    GameObject modeRow, mainMenuBtn;
+    GameObject modeRow, mainMenuBtn, privacyRow;
+    RectTransform modeGroupRt;
+    Segmented[] segs; Switch[] switches;   // built once: no arrays per frame
     RectTransform resumeBtn;
     TextMeshProUGUI resumeLabel;
     Switch shareSwitch;
 
     /// Opens the menu (the home screen's SETTINGS item).
     public static void Open() { if (instance != null && !instance.open) { instance.SetOpen(true); AudioFX.Click(); } }
+    public static void Close() { if (instance != null && instance.open) instance.SetOpen(false); }
     CanvasGroup hintGroup;
     float hintT;
     Segmented quality, camera, mode;
@@ -129,20 +132,26 @@ public class SettingsMenu : MonoBehaviour
         musicSwitch = MakeSwitch(c, "Music", new Vector2(colA, -352), () => AudioFX.SetMusic(!AudioFX.MusicOn));
         sfxSwitch = MakeSwitch(c, "Sound effects", new Vector2(colB, -352), () => AudioFX.SetSfx(!AudioFX.SfxOn));
 
-        Section(c, "PRIVACY", -404);
-        shareSwitch = MakeSwitch(c, "Share anonymous fight data", new Vector2(colA, -430), () =>
+        // Privacy: only when the study is on (an endpoint is set); otherwise the rows below move up.
+        var privacyGroup = UiKit.Group(c, "PrivacyRow", new Vector2(0f, 1f), Vector2.zero, new Vector2(W, 680));
+        privacyRow = privacyGroup.gameObject;
+        Section(privacyGroup, "PRIVACY", -404);
+        shareSwitch = MakeSwitch(privacyGroup, "Share anonymous fight data", new Vector2(colA, -430), () =>
             Study.SetConsent(Study.Decision != "join"), 320f);
-        UiKit.Label(c, "Moves, hits, fight length and two ratings. No name, account or IP address. Off deletes what was sent.",
+        UiKit.Label(privacyGroup, "Moves, hits, fight length and two ratings. No name, account or IP address. Off deletes what was sent.",
                     13, new Vector2(40, -462), new Vector2(W - 80, 18), TextAlignmentOptions.Center, 0f, UiKit.Faint);
 
         var modeGroup = UiKit.Group(c, "ModeRow", new Vector2(0f, 1f), Vector2.zero, new Vector2(W, 680));
         modeRow = modeGroup.gameObject;
+        modeGroupRt = modeGroup;
         Section(modeGroup, "MODE", -506);
         mode = MakeSegmented(modeGroup, new[] { "Fight", "Watch" }, -530, W, i => GameFlow.SetMode(i == 0));
 
         resumeBtn = PillButton(c, "RESUME", new Vector2(W * 0.5f - 190, -600), 180, () => SetOpen(false), out resumeLabel);
         mainMenuBtn = PillButton(c, "MAIN MENU", new Vector2(W * 0.5f + 10, -600), 180, () => { SetOpen(false); GameFlow.OpenHome(); }, out _).gameObject;
         footHint = UiKit.Label(c, "", 13, new Vector2(0, -656), new Vector2(W, 18), TextAlignmentOptions.Center, 6f, UiKit.Faint);
+        segs = new[] { quality, camera, mode };
+        switches = new[] { overlaySwitch, fpsSwitch, musicSwitch, sfxSwitch, shareSwitch };
 
         SetOpen(System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-menuPreview") >= 0, true);
         QualityPresets.Changed += Sync;
@@ -276,9 +285,15 @@ public class SettingsMenu : MonoBehaviour
         modeRow.SetActive(!home);
         mainMenuBtn.SetActive(!home);
         resumeLabel.text = home ? "BACK" : "RESUME";
-        resumeBtn.anchoredPosition = new Vector2(home ? 640f * 0.5f - 90 : 640f * 0.5f - 190, -600);
+        bool privacy = Study.Available;
+        privacyRow.SetActive(privacy);
+        float up = privacy ? 0f : 98f;                         // close the gap the privacy rows leave
+        modeGroupRt.anchoredPosition = new Vector2(modeGroupRt.anchoredPosition.x, up);
+        resumeBtn.anchoredPosition = new Vector2(home ? 640f * 0.5f - 90 : 640f * 0.5f - 190, -600 + up);
+        mainMenuBtn.GetComponent<RectTransform>().anchoredPosition = new Vector2(640f * 0.5f + 10, -600 + up);
+        footHint.rectTransform.anchoredPosition = new Vector2(0, -656 + up);
         footHint.text = TouchControls.Active ? "" : home ? "ESC  back" : "ESC  resume      Q  main menu";
-        if (!GameFlow.StartScreenOpen) PlayerController.InputBlocked = open;
+        if (!GameFlow.StartScreenOpen && !Study.SurveyOpen) PlayerController.InputBlocked = open;   // the survey owns input while open
 
         menu.alpha = UiKit.Ease(menu.alpha, open ? 1f : 0f, 12f);
         menu.gameObject.SetActive(menu.alpha > 0.01f || open);
@@ -291,10 +306,12 @@ public class SettingsMenu : MonoBehaviour
         hint.rectTransform.anchoredPosition = new Vector2(0f, -(UiKit.HudTop + 10f));
         hint.rectTransform.localScale = Vector3.one * Mathf.Min(1f, (UiKit.UnitsWide - 2f * m) / 720f);
         fpsText.rectTransform.anchoredPosition = new Vector2(m, m);
-        content.localScale = Vector3.one * UiKit.Fit(660f, 700f);
+        content.sizeDelta = new Vector2(640f, 680f - up);       // keeps the shorter panel centred
+        content.localScale = Vector3.one * UiKit.Fit(660f, 700f - up);
         hintGroup.alpha = UiKit.Ease(hintGroup.alpha, !open && !GameFlow.StartScreenOpen && hintT < 6f && !TouchControls.Active ? 1f : 0f, 3f);
 
-        foreach (var seg in new[] { quality, camera, mode })
+        bool shown = menu.gameObject.activeSelf;
+        if (shown) foreach (var seg in segs)
         {
             var l = (RectTransform)seg.labels[seg.selected].transform;
             float tx = l.anchoredPosition.x, tw = l.sizeDelta.x;
@@ -306,8 +323,8 @@ public class SettingsMenu : MonoBehaviour
                 seg.labels[i].color = Color.Lerp(seg.labels[i].color, i == seg.selected ? UiKit.Text : UiKit.Faint,
                                                  1f - Mathf.Exp(-12f * dt));
         }
-        if (shareSwitch != null) shareSwitch.on = Study.Decision == "join";
-        foreach (var s in new[] { overlaySwitch, fpsSwitch, musicSwitch, sfxSwitch, shareSwitch })
+        if (shareSwitch != null && privacy) shareSwitch.on = Study.Decision == "join";
+        if (shown) foreach (var s in switches)
         {
             s.t = UiKit.Ease(s.t, s.on ? 1f : 0f, 14f);
             var p = s.knob.anchoredPosition;

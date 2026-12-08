@@ -51,7 +51,16 @@ export default {
       try { body = JSON.parse(text); } catch { return json({ error: "bad json" }, 400); }
       const events = Array.isArray(body && body.events) ? body.events.slice(0, 50) : [];
       const now = new Date().toISOString();
-      const rows = events.map(clean).filter(Boolean);
+      let rows = events.map(clean).filter(Boolean);
+      if (rows.length) {
+        // Ids that asked to be forgotten stay forgotten: drop late events from them (a send that was
+        // in flight when the player switched sharing off).
+        const sids = [...new Set(rows.map((r) => r.sid))];
+        const { results } = await env.DB.prepare(
+          `SELECT sid FROM forgotten WHERE sid IN (${sids.map(() => "?").join(",")})`).bind(...sids).all();
+        const gone = new Set((results || []).map((x) => x.sid));
+        rows = rows.filter((r) => !gone.has(r.sid));
+      }
       if (rows.length) {
         const stmt = env.DB.prepare(
           "INSERT INTO events (received_at, kind, sid, arm, forced, build, payload) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -66,6 +75,7 @@ export default {
       try { body = JSON.parse(await request.text()); } catch { return json({ error: "bad json" }, 400); }
       const sid = body && typeof body.sid === "string" ? body.sid : "";
       if (!/^[0-9a-f]{16}$/.test(sid)) return json({ error: "bad sid" }, 400);
+      await env.DB.prepare("INSERT OR IGNORE INTO forgotten (sid) VALUES (?)").bind(sid).run();
       const r = await env.DB.prepare("DELETE FROM events WHERE sid = ?").bind(sid).run();
       return json({ deleted: (r && (r.meta ? r.meta.changes : r.changes)) || 0 });
     }

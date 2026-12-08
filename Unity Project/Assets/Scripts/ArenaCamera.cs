@@ -140,13 +140,16 @@ public class ArenaCamera : MonoBehaviour
         }
     }
 
+    bool overlayLooked, hasOverlay;
+
     void LateUpdate()
     {
         if (boss == null || player == null) return;
         // The floating "HUNTER" label sits right in the line of sight from behind the player.
         if (playerLabel == null)
             foreach (Transform c in player) if (c.name.StartsWith("Label_")) playerLabel = c.gameObject;
-        if (playerLabel != null && FindObjectOfType<BossDebugOverlay>() == null)
+        if (!overlayLooked) { hasOverlay = FindObjectOfType<BossDebugOverlay>() != null; overlayLooked = true; }   // once, not every frame
+        if (playerLabel != null && !hasOverlay)
             playerLabel.SetActive(CurrentMode == Mode.Broadcast);
         Desired(out var target, out var look);
 
