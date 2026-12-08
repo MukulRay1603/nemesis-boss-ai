@@ -171,7 +171,15 @@ The older `eval/run_eval.py` is a standalone Python re-implementation of the fig
 
 ## The gameplay clip
 
-`media/nemesis3_two_fights_1080p60.mp4` (68.9 s, 1920x1080, 60 fps, about 65 MB, gitignored) is two full fights between the 3.0 boss (v8) and the v9 hunter, recorded before the 3.1 rule change, Ultra preset, recorded offscreen. Each fight was recorded with:
+`media/nemesis31_two_fights_1080p60.mp4` (64.4 s, 1920x1080, 60 fps, about 61 MB, no audio, gitignored) is two full fights between the shipped 3.1 boss (league v10) and the shipped hunter, Ultra preset, recorded offscreen on 2026-12-07. Seed 14: the boss wins at 31.8 s with 10/300 HP left. Seed 4: the hunter wins at 32.6 s with 10/100 HP left. Both reach phase 3, and each matches the same seed run headless. Recorded with:
+
+```powershell
+& ".\Unity Project\Builds\Windows\Nemesis.exe" -batchmode -nemesisRecord 60 -fights 1 -fps 60 -seed 14 -sentis cpu -quality ultra -ffmpeg ffmpeg -hunterBrain HunterAgent -out media\nemesis31_fight_seed14_1080p60
+```
+
+The recorder captures frames only; the game's sound is not in the clip.
+
+The earlier 3.0 clip, `media/nemesis3_two_fights_1080p60.mp4` (68.9 s), is two fights between the 3.0 boss (v8) and the v9 hunter, recorded before the 3.1 rule change. Each fight was recorded with:
 
 ```powershell
 & ".\Unity Project\Builds\Windows\Nemesis.exe" -batchmode -nemesisRecord 60 -fights 1 -fps 60 -seed 13 -sentis cpu -quality ultra -ffmpeg ffmpeg -hunterBrain HunterAgent -out media\nemesis3_fight_seed13_1080p60
