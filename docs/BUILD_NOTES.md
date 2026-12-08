@@ -256,3 +256,11 @@ Phase 0 is Ray's original work. Everything from 2026-11-23 on was written with a
 - `window.NEMESIS_STUDY_URL` set in the WebGL template and in the existing `Builds/WebGL/index.html`. The game reads it at runtime, so the build from 81a28e2 is unchanged apart from that line.
 - Live tests and the full opt-in, fight, survey, withdraw loop in the game: see docs/PLAYER_STUDY.md. The database was left empty. The rate limit did not trip on a 140-request burst; recorded as unverified.
 - To check results: `curl https://nemesis-study.mukulray.workers.dev/summary` (per-arm totals, test rows excluded), or `npx wrangler d1 execute nemesis-study --remote --command "SELECT ..."` from `study/`.
+
+## 2026-12-08: camera (Ray: "tf is that outro rotation loop, it makes me dizzy, also work on the camera angles")
+
+- Menus and pause: the slow orbit, which also moved up and down and in and out, is replaced by held side-on two-shots. The camera takes the side with more room before the walls, turned 25 degrees toward the player's end, and pushes in about 6% over 14 s. It cuts to a new angle only when the fighters line up one behind the other, and at most every 5 s. Near a wall it rises and looks down instead of moving into the fighters (before, clamping x and z separately put it inside the capsules in the pause screen).
+- End of a fight: when both fighters respawn the camera cuts to the new view instead of swinging across the arena.
+- Third person: the turn toward the boss is damped (rate 1.2 to 4.5 per s, slower when the boss is within about 4 m), so the view no longer whips round when the boss passes the player.
+- Checked in Edge on the new web build: the home screen holds its shots, the pause shot stays still with both fighters in frame, and after a respawn the view comes back clean behind the player. Still cramped: when the boss pins the player in a corner, the follow camera ends up close and steep.
+- No eval rerun: eval, training and recording runs do not create the camera rig.

@@ -8,7 +8,7 @@ using UnityEngine;
 ///   Playing        1x
 /// Going down eases out over about 0.6 s (a bullet-time ramp); coming back takes about 0.25 s, so
 /// the player gets control back promptly.
-/// <see cref="Cinematic"/> (0..1) follows the same ramp and drives the orbiting camera
+/// <see cref="Cinematic"/> (0..1) follows the same ramp and drives the held menu camera shot
 /// (ArenaCamera), the graded look (VisualFX) and softer, lower sound (AudioFX).
 ///
 /// While time runs slower than 1x the two fighters' rigidbodies interpolate, so slow motion is
