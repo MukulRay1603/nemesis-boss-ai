@@ -42,6 +42,8 @@ Test hook: `?arm=a` or `?arm=b` in the page URL (desktop: `-studyArm a|b`) force
 - Live, in the game (local build in Edge, against the deployed Worker): YES, SHARE, one fight, the survey answered by mouse (3 and 3), then a fight row and a survey row in D1 (arm b31, build 3.1-study1) and `/summary` showed them. Switching sharing off in Settings deleted both rows; `events` is back to 0.
 - Rate limit: the binding deployed (120 POSTs per 60 s, keyed on a fixed string, not the IP), but a burst of 140 requests from one machine got no 429. Cloudflare documents this limit as approximate and counted per location, so treat it as a soft cap, not verified. The free plan's own daily caps (Workers requests, D1 writes) are the hard ceiling.
 - Not tested: phones and touch, and what happens when PlayerPrefs storage is blocked (private browsing).
+- 2026-12-09, after the first testers: the database was empty. The Worker had about 26 requests after the page went live, but nothing was stored or withdrawn. A test on the live page (github.io, in Edge) stored a real fight and deleted it on opt-out, so the pipeline works. The testers did not press YES, SHARE (it is optional and nothing is sent without it). Invites need to ask for it explicitly.
+- `GET /summary` now also returns anonymous daily counters (`daily` table: `e_requests`, `e_stored`, `e_rejected`, `forget`, `summary`, no ids), so an empty table can be told apart from requests that were rejected. The counts for 2026-12-09 include my tests (2 events stored and deleted).
 
 ## How many players
 

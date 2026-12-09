@@ -16,3 +16,6 @@ CREATE INDEX IF NOT EXISTS events_arm ON events (arm, kind);
 CREATE TABLE IF NOT EXISTS forgotten (
   sid TEXT PRIMARY KEY
 );
+
+-- Anonymous daily request counters (no ids): e_requests, e_stored, e_rejected, forget, summary.
+CREATE TABLE IF NOT EXISTS daily (day TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, what));

@@ -19,6 +19,17 @@ function json(obj, status = 200) {
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 const str = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max && /^[A-Za-z0-9._-]+$/.test(v);
 
+// Anonymous daily counters (route and outcome only, no ids), so an empty table can be told apart
+// from requests that arrived but were rejected.
+async function count(env, what, n = 1) {
+  if (!n) return;
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    await env.DB.prepare("INSERT INTO daily (day, what, n) VALUES (?, ?, ?) ON CONFLICT(day, what) DO UPDATE SET n = n + excluded.n")
+      .bind(day, what, n).run();
+  } catch { /* counting must never break a request */ }
+}
+
 function clean(e) {
   if (!e || typeof e !== "object" || !KINDS.has(e.kind) || !ARMS.has(e.arm)) return null;
   if (!str(e.sid, 32) || !str(e.build, 32) || !num(e.n, 1, 100000)) return null;
@@ -73,6 +84,9 @@ export default {
           "INSERT INTO events (received_at, kind, sid, arm, forced, build, payload) VALUES (?, ?, ?, ?, ?, ?, ?)");
         await env.DB.batch(rows.map((r) => stmt.bind(now, r.kind, r.sid, r.arm, r.forced, r.build, JSON.stringify(r))));
       }
+      await count(env, "e_requests");
+      await count(env, "e_stored", rows.length);
+      await count(env, "e_rejected", events.length - rows.length);
       return json({ stored: rows.length, rejected: events.length - rows.length });
     }
 
@@ -84,6 +98,7 @@ export default {
       if (!/^[0-9a-f]{16}$/.test(sid)) return json({ error: "bad sid" }, 400);
       await env.DB.prepare("INSERT OR IGNORE INTO forgotten (sid) VALUES (?)").bind(sid).run();
       const r = await env.DB.prepare("DELETE FROM events WHERE sid = ?").bind(sid).run();
+      await count(env, "forget");
       return json({ deleted: (r && (r.meta ? r.meta.changes : r.changes)) || 0 });
     }
 
@@ -96,7 +111,9 @@ export default {
                 AVG(CASE WHEN kind = 'survey' AND json_extract(payload, '$.fair') > 0 THEN json_extract(payload, '$.fair') END) AS fair_avg,
                 AVG(CASE WHEN kind = 'survey' AND json_extract(payload, '$.again') > 0 THEN json_extract(payload, '$.again') END) AS again_avg
          FROM events WHERE forced = 0 GROUP BY arm`).all();
-      return json({ arms: results });
+      await count(env, "summary");
+      const days = await env.DB.prepare("SELECT day, what, n FROM daily ORDER BY day DESC, what LIMIT 60").all();
+      return json({ arms: results, daily: days.results || [] });
     }
 
     return json({ error: "not found" }, 404);
